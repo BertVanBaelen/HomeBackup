@@ -222,7 +222,7 @@ Because Immich writes several roots from one item (dumps, profile, media), its f
 ### 8.2 Where it shows
 
 - **Editor check** (`ItemCheck.checks`): replaces the single `overlap` code with `overlap_shared`, `overlap_delete`, `overlap_deleted_by`, `overlap_duplicate`, params `item` (name) and `dest`. The banner shows the level (warning orange, error red) and a corrected explanation: runs are queued, they do not conflict in time; the danger is files overwritten or deleted. (The existing text and `editor.overlap_*` keys change; `en` and `nl`.) Multiple overlaps are listed, one line each, not only the first.
-- **Plan preview**: the same messages at the top, so a user looking at the plan sees "Shares a destination with X". `models.Plan` has a single `error` today, so it gains a `messages` list (level + message, same shape as `Check`); a touch point in 10.
+- **Plan preview**: the same messages at the top, so a user looking at the plan sees "Shares a destination with X". The Immich branch already added `Plan.notes: list[Message]` (filled by `Store.plan_for(..., notes=True)`); overlap messages go into that same list, so no new field is needed. `notes` carries no level today: either add a `level` to the entries or keep `notes` for warnings and show an `overlap_delete` error through the check and the run gate only; builder's call, see 10.1.
 - **Run time (core gate, before mount)**: a run of item X fails with `overlap_delete` before anything is mounted or copied when rule 1 applies to **X as the deleting side** against an **enabled** other item. The victim's own runs are not blocked, so one misconfigured item cannot stop another item's backups. Same pre-mount position and the same `{errors, notes}` shape as the Immich `preflight` (10). Warnings (`overlap_shared`, `overlap_deleted_by`, `overlap_duplicate`) never block. Whether to block at all is a decision (9.2).
 - **Dashboard / items list**: not in 0.5 (9.2 mentions a possible badge).
 - Hooks (0.4) see this like any failed run (`status: failure`, `message`).
@@ -233,9 +233,14 @@ Because Immich writes several roots from one item (dumps, profile, media), its f
 - A type that is slow or broken does not make the check fail: its item falls back to the `(target_path, delete)` footprint and the check carries on.
 - The check is advisory in the editor (the user may save). The run-time gate re-evaluates from the saved config at run start, so a stale editor check never decides.
 
-## 9. Proposals for your review (not confirmed choices)
+## 9. Decisions and proposals
 
-### 9.1 Trust model for user-supplied `plan.py` (the security decision)
+**Status (user decisions confirmed 2026-12-04):** 9.1 (T1), 9.2 (block the deleting item), 9.3 (defer), 9.4 (refuse overrides) and the 6.6 policy (decision 5) are **decided**. 9.5 and 9.6 are my own minor calls and stay that way. The text below keeps the options and reasons for the record; where it still says "proposed" for a decided item, read "decided as proposed".
+
+### 9.1 Trust model for user-supplied `plan.py` (the security decision) — DECIDED: T1
+**Decided: T1** (approval per content fingerprint, in-process, approvals stored in `/data`). T2 is **not part of 0.5**; it remains the documented upgrade path (and the reason for rule J in 6.2). The approval gate (6.4) and the single choke point (6.5) are built as designed. The residual risk of T1 (an approved file runs with the add-on's full privileges) must stay visible in the UI, `DOCS.md` and `TYPES_AUTHORING.md`.
+
+**Rejected option (user decision):** a "trust types I edit while I am here" switch (skipping re-approval for edits made while the UI is open) is **not part of 0.5**; it would undo most of the protection against someone who can write to the types folder.
 
 What running a user `plan.py` means, in plain words: the code runs **inside the HomeBackup add-on, as root**, in a container that is privileged on purpose (it mounts drives and shares). It can read the Supervisor token (`SUPERVISOR_TOKEN`, which with `homeassistant_api: true` lets it call the Home Assistant API), the stored share passwords, the whole run history, and it can write to the add-on's config and to any mounted target. HomeBackup's allow-list only checks the *commands the plan asks us to run*; it does **not** limit what the Python code itself does. So an AI-written or downloaded `plan.py` that you approve is trusted with all of that. The same is true of any add-on, but here the code is written by someone other than the add-on author, and the files sit in a folder that a Samba share can expose.
 
@@ -247,21 +252,22 @@ Options (5.1 explains them):
 
 What I assume until you decide: **the approval gate (6.4) and the choke point (6.5) are built in every case** (they are needed by T1 and T2 and do no harm); user types ship **off by default for execution**, i.e. they are listed, shown as "needs approval", and never run until approved. The builder implements T1 as the minimum; **T2 is not assumed**, because it changes the amount of work and needs your call. If you choose T2, the Immich builder should be told to keep `ctx` callables JSON-friendly (6.2 rule J), which is cheap now and expensive later.
 
-Smaller choices inside this decision, my defaults: approval is per user type and per content hash; revoking is possible; the rsync option allow-list and source-root rule (6.6) apply to **all** types, built-in included, and to the target's rsync flags (a compatibility cost for unusual targets, decision 5). A "trust types I edit while I am here" switch (skips re-approval for edits made while the add-on UI is open) would speed up authoring but undoes most of the protection against a Samba writer, so I did not include it. Do you want it?
+Smaller choices inside this decision, my defaults: approval is per user type and per content hash; revoking is possible; the rsync option allow-list and source-root rule (6.6) apply to **all** types, built-in included, and to the target's rsync flags (a compatibility cost for unusual targets, decision 5).
 
-### 9.2 Overlap: how hard to be
+### 9.2 Overlap: how hard to be — DECIDED
+**Decided:** block the deleting item on `overlap_delete` against an enabled other item, warn otherwise; disabled items do not count; no Dashboard badge in 0.5.
 - Proposed: **block the run of the deleting item** for `overlap_delete` against an enabled other item (8.2), and warn only otherwise. Alternative: warn everywhere, never block (matches the current behaviour; a run with `delete` can then wipe another item's data without stopping). Alternative 2: block unless the item carries an explicit acknowledgement (a new item field).
 - Do disabled items count? Proposed: no (a disabled item is not writing). Today they do count in the editor warning; this changes that.
 - Should the Dashboard show a badge on overlapping items? Proposed: no for 0.5.
 - Should the check be stricter than the exact-path rule for two **targets** that are the same drive? Out of scope here.
 
-### 9.3 Settings for user types
+### 9.3 Settings for user types — DECIDED: defer to `contract: 2`
 Today a user type can only use the generic fields (`source`, `target_path`, `delete`, `schedule`, `hooks`). A type with its own options (a window, a mode) would need an `Item.settings` dictionary, a `settings` schema in `type.json` (field name, kind, default, label per language), a generic form in the editor, config validation, and translations of labels. Proposed: **not in 0.5**; types are usable without options (a type can hard-code its choices, or the user can copy the folder). The contract can add it later under `contract: 2`. If you want it in 0.5, this is a separate, medium-sized change (config schema, editor, docs).
 
-### 9.4 Reserved ids
+### 9.4 Reserved ids — DECIDED: refuse overrides
 `rsync` and `immich` are reserved, plus any future built-in. User type ids that equal a built-in are **refused** (6.3), not allowed to override. Do you ever want to let a user override a built-in with their own variant? I proposed no.
 
-### 9.5 Small calls I made
+### 9.5 Small calls I made (my calls, not user decisions)
 - Folder name must equal the type id; ids restricted to `^[a-z][a-z0-9_-]{1,31}$`.
 - `types/` is created at start with README and the matching `TYPES_AUTHORING.md`.
 - Type steps may only use `rsync` and `find` (6.6.1).
@@ -287,11 +293,27 @@ The Immich branch is being built now. These are the points where my builder and 
 | `Store.check_item` | `folders()`, source-gate messages | overlap section rewritten, `type_broken` / `type_not_approved` checks | Different blocks of one method. |
 | `Store.from_env`, Settings, `main.py` | none | `type_dirs`, approvals, new endpoints | No clash expected. |
 | `models.BackupType` | none | new fields; `error` str → `Message` | Frontend `schema.ts` regenerated by whoever lands second. |
-| `models.Plan` | none | gains `messages` (overlap notes in the preview) | Immich's check messages may want the same list; share it. |
+| `models.Plan` | **done**: `notes: list[Message]` | overlap messages go into `notes` | Reuse; see 10.1. |
 | `en`/`nl` message files | many new codes | many new codes | Textual merge conflicts only. |
 | `config.yaml` / version / CHANGELOG / DOCS.md | bump to 0.5.0 | same | Single bump; the second branch rebases. |
 | `ALLOWED` in `system.py` | unchanged | unchanged (the narrower list lives in `plans`) | None. |
 | Immich design §10.3: plan-error mechanism | builder's choice | user types can only raise plain exceptions | The Immich choice must keep plain exceptions working. Constraint relayed. |
+
+### 10.1 Reconciliation with the implemented Immich code
+
+The Immich builder finished on branch `bert-vanbaelen-immich-preset-phase-05` (commits `45ebbe4`, `55af5e3`, version 0.5.0). Read against it, these are the concrete points to reconcile when this design is built (on top of that branch, one 0.5.0 release; no further version bump, only a CHANGELOG/DOCS addition):
+
+1. **`preflight` message shape.** Implemented: `{"errors": [dict], "notes": [dict]}`, each entry a `{code, params}` dict that the store and runner pass to `Message(**m)`. This design (6.2) allowed a plain string too. **Reconcile in the design's favour of the code:** the contract is the dict form; for user types the choke point (6.5) wraps a plain string into `{"code": "text", "params": {"text": s}}` (the same convention `build_plan` already uses for step titles) *before* it reaches `Message(**m)`. Anything else from a user type is `type_failed`.
+2. **`PlanError`.** Implemented in `plans.py` (`code`, `params`), imported by the Immich `plan.py`. 6.3 said user types can raise plain exceptions only. Under T1 a user module can import `PlanError` anyway; the choke point must convert a `PlanError` coming from a **user** type to `type_failed` (its code has no translation), and document it as not part of the contract.
+3. **Where the type callables are invoked.** Three call sites now exist and the choke point must cover all: `build_plan` → `t.steps`, `Store.check_item` → `t.folders` and `Store.preflight` (also used by `plan_for(notes=True)` and by `Runner._gate`). Wrap once at load time (store the *wrapped* callables in `LoadedType`) so no call site can bypass it. `Runner.execute` still calls `s.plan_for(...)` directly on the event loop (that line is unchanged), so the `to_thread` rule from 6.5 applies there; `_gate` already uses `asyncio.to_thread(s.preflight, ...)`.
+4. **`Runner._gate` error fallback.** On an exception from `preflight` it returns the Immich-specific code `immich_source_unreadable`. For other types that is wrong: make the fallback type-generic (`type_failed`, or `immich_source_unreadable` only for `immich`). The overlap gate (8.2) goes in the same place, before the mount, and returns the same `(failure, notes)` pair, so `_gate` stays the single pre-mount hook.
+5. **`ctx`.** Implemented as `plans.type_ctx(...)` with `mount`, `rsync_flags`, `dry_run`, `now` (tz-aware `datetime`), `list_dir(path) -> [(name, kind)]`, `first_file(path) -> bool`, supplied by the store (`list_source`, `first_source_file`, both source-mapped and read-only, raising `OSError`). This matches 6.2 closely. For rule J: `now` and the two callables are the only non-JSON values (tuples become lists in JSON, which is fine); `ctx.now` as `datetime` is the one exception the contract states. Document `list_dir`'s tuple shape and the `OSError` behaviour in `TYPES_AUTHORING.md`.
+6. **Policy vs. the real Immich argv.** The rsync allow-list (6.6) must contain what the Immich plan emits: `--info=progress2`, `--outbuf=L`, `--stats`, `--mkpath`, `--dry-run`, `--delete`, `--exclude=PAT`, `--ignore-missing-args`, `--relative`, `--from0`, and `--files-from {file:name}` (the one separate-value exception; the implementation requires it as two words). The built-in `find` argv uses `-newermt <value>` and `-prune` with separate words, so the "valued options use `=`" parsing rule applies to **rsync only**; `find` keeps the Immich rules (`_find_error`) plus the user-type restriction "only below `item.source`". `--relative` with `--files-from` and `{src}/`-style operands must satisfy the new source-operand rule: operands are `item.source`-or-below, which the Immich argv does.
+7. **Existing `build_plan` checks and the placement of the new rules.** `build_plan` already has the last-rsync-operand check, `_find_error`, `capture` and `{file:}` validation. The new per-step policy (programs for user types, rsync options, sources, `source_outside_roots`) slots into the same loop; keep the Immich checks where they are and add a `policy` helper rather than interleaving.
+8. **`Step.guard`/`capture` and the footprint.** The overlap footprint (8.1) reads destination roots from rsync argv; for Immich plans that includes `{dst}/backups/` and the per-folder destinations, and steps with a `{file:}` list. `--delete` detection must look at the argv of each rsync step (the Immich plan adds `--delete` only to some steps), which is what 8.1 specifies; no change needed, but add an Immich fixture to the overlap tests.
+9. **`Store.check_item`** still contains the old exact-path `overlap` code (all other items, including disabled). It is replaced by the new check; the Immich additions (`plan.error`, `preflight`, `folders`) sit next to it and stay.
+10. **`Plan.notes` has no level.** See 8.2.
+11. **Store wiring.** `Store.__init__` now sets `self.data_dir` (needed for approvals in `/data` and for the temp lists), and `type_ctx()` already exists on the store; the approval store and `type_dirs` default fit beside them. `FakeExec` gained `on_call`/`find_output`; tests for the overlap gate can use `on_call` to prove nothing was executed before the gate failed.
 
 ## 11. Tests
 
@@ -317,10 +339,12 @@ Frontend (vitest): Settings shows states and fingerprint, error message translat
 6. Version bump, CHANGELOG, DOCS.md ("Your own backup types", the trust paragraph, the overlap behaviour), roadmap table update for the two new OpenSpec changes.
 7. Example types used in the doc (a couple of realistic ones, e.g. "Paperless export" and "config folder without secrets") and their fixtures.
 
-## 13. Open product decisions needing you (summary)
+## 13. Product decisions (summary)
 
-1. **9.1 Trust model**: T1 (approval, in-process) as the minimum, or T2 (approval + unprivileged worker; recommended if AI-written types matter); confirm that user types are off until approved; the "trust my edits" switch (not proposed).
-2. **9.2 Overlap strictness**: block destructive overlap at run time (proposed) or warn only; disabled items; Dashboard badge.
-3. **9.3 Type settings**: defer to a later contract (proposed) or include in 0.5.
-4. **9.4 Overriding built-ins**: refuse (proposed).
-5. Confirm the policy in 6.6: user types may only use `rsync` and `find`; the rsync option allow-list and the "source must be inside a mapped source folder" rule apply to **all** types and to the target's rsync flags, so an existing target with unusual flags (or an item whose source is outside `/homeassistant`, `/backup`, `/media`, `/share`) would get a plan error until fixed.
+All five were **decided by the user on 2026-12-04**; no open product decision remains in this document.
+
+1. **Trust model: T1** (approval per content fingerprint, in-process, stored in `/data`); T2 not for 0.5. User types stay off until approved. Approval gate and choke point are built as designed.
+2. **Overlap: block** the run of the deleting item on `overlap_delete` against an enabled other item, warn otherwise; disabled items do not count; no Dashboard badge.
+3. **Type settings: deferred** to `contract: 2`.
+4. **Reserved ids** `rsync` and `immich`: overrides refused.
+5. **Policy** (6.6), applying to **all** types including built-in: user types may only use `rsync` and `find`; the rsync option allow-list and the "source must be inside a mapped source folder" rule apply to **all** types and to the target's rsync flags, so an existing target with unusual flags (or an item whose source is outside `/homeassistant`, `/backup`, `/media`, `/share`) would get a plan error until fixed.
