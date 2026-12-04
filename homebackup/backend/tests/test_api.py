@@ -66,7 +66,7 @@ def test_item_crud_and_check(client):
     assert client.get(f"/api/v1/items/{created['id']}").json()["name"] == "pictures"
     check = client.post("/api/v1/items/check", json={**new, "target_path": "immich"}).json()
     assert check["schedule_valid"] and len(check["next_runs"]) == 5
-    assert {c["message"]["params"].get("item") for c in check["checks"]} >= {"immich-full-monthly", "immich-recent"}
+    assert {c["message"]["params"].get("item") for c in check["checks"]} >= {"immich-full-monthly"}
     bad = client.post("/api/v1/items/check", json={**new, "schedule": "nope"}).json()
     assert not bad["schedule_valid"] and bad["checks"][0]["message"]["code"] == "cron_invalid"
     assert client.post("/api/v1/items", json={**new, "source": "relative"}).status_code == 422

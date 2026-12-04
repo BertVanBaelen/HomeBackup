@@ -31,6 +31,16 @@ from .models import (
 )
 from .scheduler import Scheduler
 from .store import BadPath, Conflict, InUse, Store
+from .typeload import PlanError
+
+
+class TypeSource(BaseModel):
+    fingerprint: str
+    files: dict[str, str]
+
+
+class Approve(BaseModel):
+    fingerprint: str
 
 
 class RunPage(BaseModel):
@@ -202,6 +212,31 @@ def build_api(store: Store) -> APIRouter:
     @api.post("/types/refresh")
     def refresh_types() -> list[BackupType]:
         return store.refresh_types()
+
+    @api.get("/types/{type_id:path}/source")
+    def type_source(type_id: str) -> TypeSource:
+        try:
+            return TypeSource(**store.type_source(type_id))
+        except KeyError:
+            raise HTTPException(404, "Type not found") from None
+        except PlanError:
+            raise HTTPException(409, "Type files cannot be read") from None
+
+    @api.post("/types/{type_id:path}/approve")
+    def approve_type(type_id: str, body: Approve) -> list[BackupType]:
+        try:
+            return store.approve_type(type_id, body.fingerprint)
+        except KeyError:
+            raise HTTPException(404, "Type not found") from None
+        except (Conflict, PlanError):
+            raise HTTPException(409, "The type changed since you looked at it") from None
+
+    @api.delete("/types/{type_id:path}/approve")
+    def revoke_type(type_id: str) -> list[BackupType]:
+        try:
+            return store.revoke_type(type_id)
+        except KeyError:
+            raise HTTPException(404, "Type not found") from None
 
     @api.get("/scripts")
     def scripts() -> list[str]:

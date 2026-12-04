@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import Message, Progress, RunDetail, StepResult
-from .plans import FILE_PLACEHOLDER
+from .overlap import overlaps
+from .plans import FILE_PLACEHOLDER, PlanError
 from .system import parse_progress, parse_stats
 
 if TYPE_CHECKING:
@@ -98,7 +99,7 @@ class Runner:
         item = s.items[item_id]
         target = s.targets[item.target_id]
         now = s.clock()
-        plan = s.plan_for(item, dry_run=trigger == "dry_run")
+        plan = await asyncio.to_thread(s.plan_for, item, trigger == "dry_run")
         run = RunDetail(id=f"{item.id}-{now:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:4]}", item_id=item.id, trigger=trigger, status="running",
                         started=now, steps=[StepResult(**st.model_dump()) for st in plan.steps])
         self.current, self.progress = run, Progress(run_id=run.id, percent=0, bytes_done=0, bytes_total=0,
@@ -239,11 +240,24 @@ class Runner:
         """The type's source check (read-only, before anything is mounted). Returns (failure, notes).
         Errors always fail the run; with `fatal`, a note whose code is listed fails it too."""
         s = self.s
+        if fatal is None:  # the first look only; the later per-step looks are about the source
+            try:
+                found = await asyncio.to_thread(overlaps, s, item)
+            except Exception as e:  # noqa: BLE001 - the overlap check is advice; it must not stop a run by crashing
+                log("WARN", f"Overlap check failed: {type(e).__name__}: {e}")
+                found = []
+            for c in found:
+                log("WARN", f"Overlap: {c.message.code} {c.message.params}")
+            if blocking := next((c for c in found if c.level == "error"), None):
+                return blocking.message, []
         try:
             pre = await asyncio.to_thread(s.preflight, item)
-        except Exception as e:  # noqa: BLE001 - an unreadable source must stop the run, not crash it
+        except PlanError as e:  # the type loader's choke point: failed, timed out, or malformed
+            log("ERROR", f"Source check failed: {e.code}")
+            return Message(code=e.code, params=e.params), []
+        except Exception as e:  # noqa: BLE001 - whatever else goes wrong must stop the run, not crash it
             log("ERROR", f"Source check failed: {type(e).__name__}: {e}")
-            return Message(code="immich_source_unreadable", params={"path": item.source}), []
+            return Message(code="type_failed", params={"type": item.type}), []
         if not pre:
             return None, []
         msgs = [Message(**m) for m in pre["errors"]]

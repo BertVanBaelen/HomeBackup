@@ -38,10 +38,12 @@ from .models import (
     TargetTest,
     TargetView,
 )
-from .plans import BUILTIN_TYPES, build_plan, load_types, mountpoint, type_ctx
+from .overlap import overlaps
+from .plans import BUILTIN_TYPES, PlanError, build_plan, load_types, mountpoint, type_ctx
 from .policy import SOURCE_ROOTS
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
+from .typeload import Approvals, fingerprint, read_files
 
 __all__ = ["Conflict", "InUse", "Store"]
 
@@ -73,7 +75,8 @@ class Store:
         self.tz = time_zone or ha.time_zone()
         self.clock = clock or (lambda: datetime.now(ZoneInfo(self.tz)))
         self.type_dirs = type_dirs or [(BUILTIN_TYPES, True)]
-        self.types = load_types(self.type_dirs)
+        self.approvals = Approvals(data_dir / "approved_types.json")
+        self.types = load_types(self.type_dirs, self.approvals.load())
         self.last_free: dict[str, int | None] = {}
         # the read-only source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
@@ -191,27 +194,34 @@ class Store:
         if target is None:
             checks.append(Check(level="error", message=Message(code="target_unknown")))
         else:
-            if self.types.get(item.type) is None or self.types[item.type].steps is None:
+            loaded = self.types.get(item.type)
+            if loaded is None:
                 checks.append(Check(level="error", message=Message(code="type_not_installed", params={"type": item.type})))
+            elif loaded.steps is None:
+                m = loaded.meta
+                if m.state == "needs_approval":
+                    checks.append(Check(level="error", message=Message(code="type_not_approved", params={"type": item.type})))
+                else:
+                    reason = {"reason": m.error.code, **m.error.params} if m.error else {}
+                    checks.append(Check(level="error", message=Message(code="type_broken", params={"type": item.type, **reason})))
             free = self.last_free.get(target.id)
             if free is not None:
                 checks.append(Check(level="ok" if free >= target.min_free_bytes else "warning",
                                     message=Message(code="free_space", params={"free": free, "min": target.min_free_bytes})))
-            for other in self.items.values():
-                same = other.target_id == item.target_id and other.target_path.strip("/") == item.target_path.strip("/")
-                if other.id != item.id and same:
-                    checks.append(Check(level="warning", message=Message(code="overlap", params={"item": other.name})))
-            loaded = self.types.get(item.type)
+            checks += overlaps(self, item)
             if loaded is not None and loaded.steps is not None:
                 plan = self.plan_for(item)
                 if plan.error:
                     checks.append(Check(level="error", message=plan.error))
-                if pre := self.preflight(item):
-                    checks += [Check(level="error", message=Message(**m)) for m in pre["errors"]]
-                    checks += [Check(level="warning", message=Message(**m)) for m in pre["notes"]]
-                if loaded.folders:
-                    ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
-                    folders = [Folder(**f) for f in loaded.folders(item.model_dump(), ctx)]
+                try:
+                    if pre := self.preflight(item):
+                        checks += [Check(level="error", message=Message(**m)) for m in pre["errors"]]
+                        checks += [Check(level="warning", message=Message(**m)) for m in pre["notes"]]
+                    if loaded.folders:
+                        ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
+                        folders = [Folder(**f) for f in loaded.folders(item.model_dump(), ctx)]
+                except PlanError as e:
+                    checks.append(Check(level="error", message=Message(code=e.code, params=e.params)))
         return ItemCheck(checks=checks, schedule_valid=valid,
                          next_runs=self._next_runs(item.schedule, 5) if valid else [],
                          folders=folders or [Folder(path=item.source.rstrip("/") + "/", tag="full")])
@@ -220,8 +230,16 @@ class Store:
         target = self.targets[item.target_id]
         plan = build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)), dry_run,
                           self.type_ctx())
-        if notes and plan.error is None and (pre := self.preflight(item)):
-            plan.notes = [Message(**m) for m in pre["errors"] + pre["notes"]]
+        if notes and plan.error is None:
+            try:
+                pre = self.preflight(item)
+            except PlanError as e:
+                plan.notes = [Check(level="error", message=Message(code=e.code, params=e.params))]
+            else:
+                if pre:
+                    plan.notes = ([Check(level="error", message=Message(**m)) for m in pre["errors"]]
+                                  + [Check(level="warning", message=Message(**m)) for m in pre["notes"]])
+            plan.notes += overlaps(self, item)
         return plan
 
     def type_ctx(self) -> dict:
@@ -405,8 +423,34 @@ class Store:
     def backup_types(self) -> list[BackupType]:
         return [t.meta for t in self.types.values()]
 
+    def _user_type(self, type_id: str):
+        t = self.types.get(type_id)
+        if t is None or t.meta.builtin or t.folder is None:
+            raise KeyError(type_id)
+        return t
+
+    def type_source(self, type_id: str) -> dict:
+        """The exact bytes a user type's approval covers, with their fingerprint; only those two files are ever served."""
+        t = self._user_type(type_id)
+        files = read_files(t.folder)
+        return {"fingerprint": fingerprint(files),
+                "files": {k: v.decode("utf-8", "replace") for k, v in files.items()}}
+
+    def approve_type(self, type_id: str, fp: str) -> list[BackupType]:
+        """Approve only if the folder still is what the user looked at; otherwise refuse and let the UI reload."""
+        t = self._user_type(type_id)
+        if fingerprint(read_files(t.folder)) != fp:
+            raise Conflict("changed")
+        self.approvals.approve(t.meta.id, fp)
+        return self.refresh_types()
+
+    def revoke_type(self, type_id: str) -> list[BackupType]:
+        self._user_type(type_id)
+        self.approvals.revoke(type_id)
+        return self.refresh_types()
+
     def refresh_types(self) -> list[BackupType]:
-        self.types = load_types(self.type_dirs)
+        self.types = load_types(self.type_dirs, self.approvals.load())
         return self.backup_types()
 
     def scripts(self) -> list[str]:
