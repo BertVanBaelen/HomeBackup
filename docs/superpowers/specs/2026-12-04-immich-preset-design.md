@@ -62,7 +62,8 @@ Immich documentation (docs.immich.app, "Backup and Restore", "System Integrity",
 - A Recent run that flattens `library/<user>/...` or loses the user folder, so two users' files collide.
 - A path from `find` output being trusted blindly (path outside the source, `..`, absolute paths).
 - Any new way to run arbitrary programs or write outside the target (`find -exec`, `-delete`, `-fprint`).
-- A Full run with `delete` silently wiping the target because the source was the wrong folder or empty.
+- A Full run with `delete` silently wiping the target because the source was the wrong folder, empty, unmounted, unlistable, or only **partly** present (e.g. `backups/` exists but the media share is not mounted). Finding one known folder is not proof that the media is there (see 6.7).
+- A run reported as a plain Success although no database dump was copied (empty or marker-only `backups/`, where rsync itself exits 0).
 - Hard-coding more Immich layout than the docs state.
 
 ## 4. Constraints
@@ -108,7 +109,7 @@ Type-specific validation happens in the type (so user types can do the same): in
 `$SRC` is `item.source` without a trailing slash, `$DST` is `<mount>/<target_path>`. `$RSYNC` = the target's `rsync_flags` + `--info=progress2 --outbuf=L --stats --mkpath` (+ `--dry-run` on a dry run), like Generic rsync.
 
 **Full**
-1. *DB dumps* (before anything else): `rsync $RSYNC [--delete] $SRC/backups/ $DST/backups/`.
+1. *DB dumps* (before anything else): `rsync $RSYNC [--delete] $SRC/backups/ $DST/backups/`. `--delete` is included only when `delete` is on **and** the source gate (6.7) found at least one dump in the source `backups/`; otherwise it is left out, so an empty source folder can never empty the target's dumps.
 2. *Everything else*: `rsync $RSYNC [--delete] --exclude=/backups/ [--exclude=/thumbs/ --exclude=/encoded-video/] $SRC/ $DST/`. The thumbs/encoded-video excludes apply when `include_thumbs` is false. The excluded folders are not deleted on the target (rsync protects excluded paths without `--delete-excluded`), so turning thumbs off later leaves earlier copies alone.
 
 **Recent**
@@ -156,9 +157,12 @@ An empty list is fine: rsync with an empty `--files-from` copies nothing and exi
 
 | Situation | Result |
 |---|---|
-| Source folder has none of the six documented folders (wrong folder picked, share not mounted, empty) | Plan error `immich_root_invalid`; nothing mounts or copies. Protects Full + `delete`. The type checks the folder when it builds the plan (read-only look at the source). |
+| Source cannot be listed (missing, permission, I/O or stale-mount error) | **Run Failed** `immich_source_unreadable` before mounting the target, in every mode. Plan preview and the editor check still build and show it as an error (they are never the safeguard). |
+| Source has none of the six documented folders (wrong folder picked, share not mounted, empty) | **Run Failed** `immich_root_invalid` before mounting. Also an error in preview/check. |
+| Full + `delete`, source listable but media not proven present (only some folders, no media evidence, see 6.7) | **Run Failed** `immich_media_unverified` before mounting; nothing is deleted. Recent and Full without `delete` are not affected by this stricter rule. |
+| `backups/` exists but holds no dump (empty, or only hidden marker files); rsync exits 0 | Run continues, but ends at best **Warning** `immich_no_dumps` (see 6.7); `--delete` is dropped from the dump step. |
 | Invalid mode/window, or `delete` in Recent | Plan error with a specific code, before mounting. |
-| `backups/` missing or unreadable | The dump rsync exits 23, so the run ends as Warning (existing rule) and continues with the media; the Plan preview/editor also warns `immich_no_dumps` (new check message). The result is never Success: the backup has no database. |
+| `backups/` missing or unreadable | Never Success: the backup has no database. The source gate (6.7) already reports `immich_no_dumps` (Warning) before any copy; this does not rely on rsync's exit code, which is only an assumption (section 2, item 5). If rsync additionally exits 23, that is the same Warning. Media still copies. |
 | Dump copy fails (rsync other than 0/23/24, e.g. disk full) | Run Failed; every later step, so all media, is skipped; target unmounted. |
 | Dump copy partial (23/24) | Continue with media; run ends Warning. |
 | `find` exits 1 (typically a file or folder vanished, or one unreadable) | Warning `list_partial`; the rsync step runs on the partial list. Any other exit code: Failed `list_failed`, no rsync. (A call, see 10.2.) |
@@ -168,10 +172,35 @@ An empty list is fine: rsync with an empty `--files-from` copies nothing and exi
 | Cancel | `find`/rsync terminated as today, target unmounted, temp files removed. |
 | Hook (0.4) | Called with the sums over all rsync steps; unchanged. |
 
-### 6.6 Editor, preview and check
+### 6.7 Source gate and dump evidence (fail closed)
+
+Plan preview and the editor check only *build* a plan; they can be stale, and a source can disappear after they ran. So the safeguards run **at run time**, in the type's optional `preflight(item, ctx)` (read-only, through `ctx.list_dir` and a bounded `ctx.first_file`, the same source-path mapping as the browse API, so demo mode works on `data/fs/immich`; the type itself never touches the filesystem). It returns *errors* (the run fails) and *notes* (the run continues, result floor Warning). The runner calls it at run start, **before mounting**, and again immediately before each step flagged `guard` (the deleting rsync steps), to shrink the window in which the source can vanish. The same function feeds Plan preview/check as non-blocking messages.
+
+Definitions (layout-light; hidden names, i.e. starting with `.`, such as `.immich` markers, never count as evidence, because their meaning is unverified):
+- **listable**: `list_dir($SRC)` succeeds.
+- **known folders**: the six names from the docs.
+- **dump evidence**: `backups/` contains at least one non-hidden regular file (any name; the dump filename is an assumption).
+- **media evidence**: `upload/` or `library/` exists and a bounded search finds at least one non-hidden regular file in it (visited-entries cap, e.g. 1000; reaching the cap without a file counts as no evidence: fail closed).
+
+Rules:
+
+| Mode | Condition | Outcome |
+|---|---|---|
+| Any | not listable | Failed `immich_source_unreadable`; no mount, no copy |
+| Any | listable, none of the six known folders | Failed `immich_root_invalid` |
+| Full + `delete` | no media evidence | Failed `immich_media_unverified`; nothing deleted. Covers the partial/unmounted case: one known folder (say `backups/`) is **not** enough |
+| Full + `delete` | no dump evidence | Run continues; dump step runs without `--delete` (6.2); note `immich_no_dumps` |
+| Any | no dump evidence (missing, empty, marker-only) | note `immich_no_dumps`: the run ends at best Warning |
+| Any | neither `upload/` nor `library/` exists | note `immich_no_media_folder` (Warning). An empty Recent window or empty media folders alone is **not** a warning |
+
+Why this makes a successful result mean something: with dump evidence in the source and the dump rsync exiting 0, rsync's guarantee is that those dumps are on the target (also when "0 files transferred" because they were already there, which is why the evidence is taken from the source, not from the transfer count). Without evidence, rsync exiting 0 proves nothing, so the result is capped at Warning with a message that says no database dump was found. The result floor is applied by the runner when computing the run result and is visible in the log, history, the 0.4 hook (`status: warning`) and the UI.
+
+Known limits (documented in DOCS.md): the gate cannot know that the media is *complete*, only that it is plausibly present; it does not judge dump age (see 9.7); a source that is half-populated after the gate passed can still be mirrored by a Full run with `delete`. Cleanup is therefore opt-in, and 9.7 lists an optional additional brake.
+
+### 6.8 Editor, preview and check
 
 - `ItemCheck.folders` is produced by the type through an optional `plan.py` function `folders(item, ctx) -> [{path, tag}]` (read-only look at the source's top level). For Immich: `backups`, `profile` = `full`; `thumbs`, `encoded-video` = `skipped` unless `include_thumbs`; everything else = `window` in Recent, `full` in Full. The Generic type keeps its single `full` entry. This reuses the UI and tag translations that already exist.
-- Checks added: `immich_root_invalid` (error), `immich_no_dumps` (warning), `immich_delete_in_recent` (error).
+- Checks added: `immich_delete_in_recent` (error, plan error); from the source gate in 6.7: `immich_source_unreadable`, `immich_root_invalid`, `immich_media_unverified` (errors), `immich_no_dumps`, `immich_no_media_folder` (warnings). A check passing is advisory; the run re-evaluates the gate itself.
 - The editor's mode hint currently says "uploads are always copied in full, only the library is limited to the window". That is wrong for the default Immich layout (originals are in `upload/<userID>`), so the text changes to: dumps and profile pictures are always copied in full, the rest is limited to the window. The source field's label/hint for Immich says it is Immich's `UPLOAD_LOCATION`.
 - New step/why/message codes in `en` and `nl`: Immich step titles (dumps, profile, list recent files, copy recent files, copy media), `list_failed`, `list_partial`, `capture_invalid_path`, and the check messages above. Plan preview shows the find step with its cutoff and the placeholder.
 - Dry run on Recent shows how many files would be selected and copied.
@@ -189,7 +218,16 @@ Dumps are copied first. A dump created after step 1 (e.g. during a long media co
 Backend (pytest, existing style, `FakeExec`, no root):
 - Plan shape: Full and Recent argv exactly as in 6.2 for each combination of `include_thumbs` and `delete`; **dump step is first**, media after, in both modes; destination under the mount; no shell programs; Recent never has `--delete`.
 - Window maths: days and months (month-end clamp, DST day, HA time zone), midnight rounding, `now` injected.
-- Plan errors: invalid window/unit, `delete` in Recent, root with none of the six folders (tmp dir).
+- Plan errors: invalid window/unit, `delete` in Recent.
+- Source gate (tmp dir trees, `FakeExec`, assert **no mount and no rsync step executed** when it fails, and that nothing on a pre-filled target is removed):
+  - source missing, permission denied, listing raises (stale mount): Failed `immich_source_unreadable`.
+  - empty dir (unmounted share) and a dir without any of the six folders: Failed `immich_root_invalid`.
+  - Full + `delete`, partial sources: only `backups/` (with a dump); only `thumbs/`; `upload/` that exists but is empty; `upload/` with only `.immich`; media folders deeper than the search cap with no file: each Failed `immich_media_unverified`, target untouched. With a real media file: gate passes.
+  - the same partial sources in Recent and in Full without `delete`: not blocked by `immich_media_unverified`; only the notes in the table in 6.7.
+  - gate re-run before the deleting step: source vanishes after step 1 (FakeExec hook removes the tree): step 2 not executed, run Failed, nothing deleted.
+  - dump evidence: `backups/` missing, empty, only `.immich`/hidden files, rsync exit 0 -> result Warning with `immich_no_dumps`, never Success, media still copied; `backups/` with one dump and rsync exit 0 -> Success even with "0 files transferred"; Full + `delete` with empty `backups/` -> dump step argv has no `--delete` and a pre-filled target's dumps remain.
+  - result floor shows in history and in the hook's `status` (0.4 interface).
+  - Plan preview/check report the same codes without running anything.
 - `build_plan` guards: `find` with `-exec`/`-delete`/`-fprint*`, start path outside the source, placeholder misuse (unknown name, used before capture, in a non-rsync step, not after `--files-from`).
 - Capture: runner validates and strips the prefix; rejects `..`, absolute and foreign-prefix entries; handles file names with spaces, newlines and non-UTF-8 bytes; empty list; large list streamed (e.g. 200k entries) without holding it twice; temp dir removed after success, failure and cancel; `FakeExec` writes the capture file.
 - Real-tool test (marked, runs only where GNU find/rsync exist): a temp tree `library/u1/..`, `upload/u2/..`, `backups/`, `profile/`, `thumbs/` with set mtimes; run the generated find + files-from rsync; assert the target contains only windowed files **with** their `uN/` folders, dumps and profile in full, thumbs absent, and that two users' same-named files stay separate. Also asserts rsync exit 23 for a missing `backups/` and `--ignore-missing-args` for `profile/`.
@@ -212,21 +250,29 @@ The current editor text and the roadmap suggest only `library` is windowed. With
 ### 9.4 Small calls I made
 - Missing `backups/` gives a Warning (not a failure); media still copies.
 - `find` exit 1 gives a Warning with the partial list.
-- Refuse a source that has none of the six folders (read-only look at plan time).
+- Refuse a source that has none of the six folders, **at run time** (6.7), not only when building the plan.
+- Stricter gate for Full + `delete` (media evidence required) and dump evidence from the source rather than from rsync's exit code (6.7). Updated at the request of the coordinating session; thresholds (non-hidden file, search cap) are my proposal.
 - Hardening of `find` arguments for all types (6.4).
 - `delete` refused in Recent.
 
 ### 9.5 Reading order for this section
-Decisions assumed by sections 6, 8 and 11 until you say otherwise: **9.1 accepted** (single `include_thumbs`, default off, no schema change) and **9.2 accepted** (window covers everything except `backups` and `profile`). **mtime stays** as you decided; a build-time finding that Immich preserves original mtimes (7.1) would come back to you before any switch to ctime (9.3), not be decided by the builder. If you reject 9.1, add one field, one editor checkbox, a schema change and the "no config change" statement in 11 no longer holds. If you reject 9.2, the `find` argv, folder tags and tests in 6.2, 6.6 and 8 change.
+Decisions assumed by sections 6, 8 and 11 until you say otherwise: **9.1 accepted** (single `include_thumbs`, default off, no schema change) and **9.2 accepted** (window covers everything except `backups` and `profile`). **mtime stays** as you decided; a build-time finding that Immich preserves original mtimes (7.1) would come back to you before any switch to ctime (9.3), not be decided by the builder. If you reject 9.1, add one field, one editor checkbox, a schema change and the "no config change" statement in 11 no longer holds. If you reject 9.2, the `find` argv, folder tags and tests in 6.2, 6.8 and 8 change.
 
 ### 9.6 Filesystem access of the type (my call)
-Plan preview and the editor check only **build** the plan; nothing runs `find` there. Only a real or dry run executes `find`. `immich_root_invalid` and the `folders()` tags need a read-only look at the source's top-level directory names. That look goes through the same source-path mapping the browse API already uses (so demo mode resolves `/media/immich` to `data/fs/immich`), passed to the type as `ctx.list_dir(path)`; the type never touches the filesystem directly. If the source cannot be listed (unmounted or missing), the check reports the existing source-missing message instead of `immich_root_invalid`, and the plan still builds.
+Plan preview and the editor check only **build** the plan; nothing runs `find` there. Only a real or dry run executes `find`. `immich_root_invalid` and the `folders()` tags need a read-only look at the source's top-level directory names. That look goes through the same source-path mapping the browse API already uses (so demo mode resolves `/media/immich` to `data/fs/immich`), passed to the type as `ctx.list_dir(path)` (and a bounded `ctx.first_file`); the type never touches the filesystem directly. If the source cannot be listed, **Plan preview and check still build and show an error** (`immich_source_unreadable`), but a **run fails closed** before mounting; the run never proceeds on an unlistable source. The authoritative checks are the run-time rules in 6.7.
+
+### 9.7 Open product choices for the data-safety gate
+The rules in 6.7 are my proposal and are built in unless you object. Genuinely open:
+1. **Strictness of "media evidence"**: one non-hidden file in `upload/` or `library/` (proposed). A stricter variant (also compare with the target, e.g. refuse when the source has far fewer files than the target) catches a half-populated source but needs a count of both sides and a threshold you would have to choose. Not proposed for 0.5.
+2. **Empty `backups/` with `delete` on**: proposed is "continue, no `--delete` on dumps, Warning". Alternative: fail the whole run. I chose to continue because a brand-new Immich has no dump until its first run, and media is still worth copying.
+3. **Dump age**: not checked. An optional Warning when the newest dump is older than N days (Immich default is daily) would flag a stalled Immich job; needs the dump file times (assumption 1) and a threshold. Not proposed for 0.5.
+4. **Result for "no dump"**: Warning (proposed) versus Failed. Warning keeps the media copy useful while never saying Success.
 
 ## 10. Left to the builder
 
 1. Exact UI wording and Dutch translations; the exact step/why codes.
 2. Whether `find` exit 1 should be Warning or Failed once seen on a busy real install (default in 6.5 is Warning).
-3. How a type reports a plan error with a code (exception class vs returned object) and how the editor surfaces it on save; whether `immich_root_invalid` is only checked at build time (default) or also by the editor's checks.
+3. How a type reports a plan error with a code (exception class vs returned object) and how the editor surfaces it on save; how the runner exposes `preflight` errors/notes (a result floor of Warning) and the `guard` step flag; the source gate itself is decided in 6.7 (run time, fail closed) and also shown by the editor's checks.
 4. Validate the assumptions in section 2 on a real or fixture Immich folder, and amend DOCS.md and the 7.1 text.
 5. Where the capture/placeholder code lives (runner vs a small helper) and the temp folder name; keep one process per step and no shell.
 6. Config.yaml/FastAPI version bump to 0.5.0, CHANGELOG and DOCS.md entries (including how to restore).
@@ -235,6 +281,7 @@ Plan preview and the editor check only **build** the plan; nothing runs `find` t
 ## 11. Migration and compatibility; dependencies on 0.4
 
 - Config schema unchanged. Existing items of type `immich` become valid when the type loads; missing `immich_mode`/`window` fall back to the editor defaults; nothing is rewritten. An existing Recent item with `delete: true` (the editor allows it) shows `immich_delete_in_recent` and does not run until changed; Full items keep `delete`.
+- The type gains an optional `preflight(item, ctx)` (6.7) alongside `folders`; `ctx` gains `list_dir` and `first_file` (read-only, source-mapped). The runner gains a pre-mount call to it, a `guard` re-check before deleting steps and a result floor (Warning) for notes. Generic rsync defines none of these and is unchanged. This touches the same `runner.py` regions as 0.4's post-run hook; they are independent but a reason to plan on merged 0.4.
 - `ctx` gains `now`; Generic rsync ignores it. The `Step` model gains no required field (`capture` is consumed by the runner; it is not shown as an argument). `Exec` gains an optional keyword; existing callers unchanged.
 - The first Full run to a target that holds earlier manual copies simply updates them. Recent after Full needs no state.
 - **Phase 0.4 (commit `608d2ba`, unmerged)** touches `runner.py` (a post-run `_hook`), `models.py` (script id validation), `store.py` (`call_script`, `scheduler_enabled`, `hook_for`), `main.py` (scheduler in lifespan, version 0.4.0), `ha.py`, `scheduler.py`. It does not change plans, `build_plan`, types or `_step`, so this design applies on top of it. Dependencies and assumptions: (a) 0.5 builds on 0.4 merged first; the plan should be made against the merged 0.4 base, or stacked on `608d2ba` if 0.4 is not yet merged (otherwise `runner.py`/`store.py`/`main.py` conflict on constructor args and the lifespan); (b) the cutoff is taken from the store clock at run start, so a scheduler catch-up run uses its real start time; (c) the scheduler's "reference = last run's start" and the single FIFO queue are unaffected; one Immich item = one queue entry covering all steps; (d) hook variables `files`/`bytes`/`deleted` are already sums over rsync steps and `exit_code` is the last rsync's: with two or three rsync steps `exit_code` is the last step's, a documented quirk; (e) dry-run and cancelled runs call no hook (unchanged).
