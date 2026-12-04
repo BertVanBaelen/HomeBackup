@@ -1,0 +1,6 @@
+{
+  "id": "with-folders",
+  "name": "With a folder preview",
+  "version": "1",
+  "description": "Shows which top-level folders are copied and which are skipped."
+}

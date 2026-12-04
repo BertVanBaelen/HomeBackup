@@ -1,0 +1,6 @@
+{
+  "id": "db-first",
+  "name": "Database first",
+  "version": "1",
+  "description": "Copies the dumps folder first, then the rest."
+}

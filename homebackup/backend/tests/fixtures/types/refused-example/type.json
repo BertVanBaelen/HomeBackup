@@ -1,0 +1,6 @@
+{
+  "id": "refused-example",
+  "name": "Refused on purpose",
+  "version": "1",
+  "description": "Shows the error you get when a plan uses a program that is not allowed."
+}
