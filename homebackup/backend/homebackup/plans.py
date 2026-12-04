@@ -1,56 +1,20 @@
 """Turns an item into a plan: Core steps (find, mount, free space ... unmount) around the type's own steps."""
 
-import importlib.util
-import json
 import posixpath
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .models import BackupType, Capture, Item, Message, Plan, Step, Target
+from .models import Capture, Item, Message, Plan, Step, Target
+from .policy import TYPE_PROGRAMS, find_error, rsync_error, source_ok, under
 from .system import ALLOWED
+from .typeload import LoadedType, PlanError, load_types
+
+__all__ = ["BUILTIN_TYPES", "FILE_PLACEHOLDER", "LoadedType", "PlanError", "build_plan", "load_types", "mountpoint",
+           "type_ctx"]
 
 BUILTIN_TYPES = Path(__file__).parent / "types"
-FIND_FORBIDDEN = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
 FILE_PLACEHOLDER = re.compile(r"^\{file:(\w+)\}$")
-
-
-class PlanError(Exception):
-    """Raised by a type when the item's settings cannot make a plan; `code` is a translated message code."""
-
-    def __init__(self, code: str, **params):
-        super().__init__(code)
-        self.code, self.params = code, params
-
-
-@dataclass
-class LoadedType:
-    meta: BackupType
-    steps: Callable[[dict, dict], list[dict]] | None
-    folders: Callable[[dict, dict], list[dict]] | None = None  # [{path, tag}] for the editor's check
-    preflight: Callable[[dict, dict], dict] | None = None  # {"errors": [...], "notes": [...]}, read-only
-
-
-def load_types(dirs: list[tuple[Path, bool]]) -> dict[str, LoadedType]:
-    """Each type is a folder with type.json and plan.py. A broken type is listed with its error, not loaded."""
-    out: dict[str, LoadedType] = {}
-    for root, builtin in dirs:
-        for folder in sorted(p for p in root.glob("*") if (p / "type.json").exists()):
-            try:
-                meta = json.loads((folder / "type.json").read_text(encoding="utf-8"))
-                spec = importlib.util.spec_from_file_location(f"hb_type_{folder.name}", folder / "plan.py")
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                out[meta["id"]] = LoadedType(BackupType(id=meta["id"], name=meta.get("name", meta["id"]),
-                                                        version=str(meta.get("version", "1")), builtin=builtin),
-                                             mod.steps, getattr(mod, "folders", None), getattr(mod, "preflight", None))
-            except Exception as e:  # noqa: BLE001 - a user type must never take the add-on down
-                out[folder.name] = LoadedType(BackupType(id=folder.name, name=folder.name, builtin=builtin,
-                                                         error=f"{type(e).__name__}: {e}"), None)
-    return out
-
 
 def mountpoint(root: Path, target: Target) -> str:
     return f"{root.as_posix()}/{target.id}"
@@ -86,41 +50,28 @@ def type_ctx(target: Target, mp: str, dry_run: bool, extra: dict | None = None) 
             "list_dir": _no_listing, "first_file": lambda path: False, **(extra or {})}
 
 
-def _under(path: str, root: str) -> bool:
-    p, r = posixpath.normpath(path), posixpath.normpath(root)
-    return p == r or p.startswith(r.rstrip("/") + "/")
-
-
-def _find_error(argv: list[str], source: str) -> Message | None:
-    """`find` may only look below the item's source and may never run, delete or write anything."""
-    args = argv[1:]
-    starts = []
-    for a in args:
-        if a.startswith("-") or a in ("(", ")", "!", ","):
-            break
-        starts.append(a)
-    if not starts or not all(_under(p, source) for p in starts):
-        return Message(code="find_outside_source")
-    bad = sorted((FIND_FORBIDDEN | {"-files0-from"}) & set(args))
-    return Message(code="find_not_allowed", params={"option": bad[0]}) if bad else None
-
-
 def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_root: Path, cred: str,
                dry_run: bool = False, extra_ctx: dict | None = None) -> Plan:
     mp = mountpoint(mount_root, target)
+    refuse = lambda e: Plan(steps=[], programs=list(ALLOWED), error=e)
+    if not source_ok(item.source):  # the config file is trusted input, but it may not name /data or /config
+        return refuse(Message(code="source_outside_roots", params={"source": item.source}))
     t = types.get(item.type)
-    if t is None or t.steps is None:
-        return Plan(steps=[], programs=list(ALLOWED), error=Message(code="type_not_installed", params={"type": item.type}))
+    if t is None:
+        return refuse(Message(code="type_not_installed", params={"type": item.type}))
+    if t.steps is None:
+        m = t.meta
+        if m.state == "needs_approval":
+            return refuse(Message(code="type_not_approved", params={"type": item.type}))
+        reason = {"reason": m.error.code, **m.error.params} if m.error else {}
+        return refuse(Message(code="type_broken", params={"type": item.type, **reason}))
     raw = [*_core_before(target, mp, cred),
            {"title": {"code": "step_df"}, "why": {"code": "why_df"}, "argv": ["df", "--output=avail", "-B1", mp]}]
     origin = ["core"] * len(raw)
     try:
         own = t.steps(item.model_dump(), type_ctx(target, mp, dry_run, extra_ctx))
-    except PlanError as e:
-        return Plan(steps=[], programs=list(ALLOWED), error=Message(code=e.code, params=e.params))
-    except Exception as e:  # noqa: BLE001 - same: a failing user type becomes a plan error
-        return Plan(steps=[], programs=list(ALLOWED),
-                    error=Message(code="type_failed", params={"type": item.type, "error": str(e)}))
+    except PlanError as e:  # the choke point turns everything a type does wrong into one of these
+        return refuse(Message(code=e.code, params=e.params))
     raw += own
     origin += [item.type] * len(own)
     raw.append({"title": {"code": "step_umount"}, "why": {"code": "why_umount"}, "argv": ["umount", mp]})
@@ -135,24 +86,28 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
         why = why if isinstance(why, dict) or why is None else {"code": "text", "params": {"text": why}}
         argv = [str(a) for a in s.get("argv", [])]
         if argv and argv[0] not in ALLOWED:
-            return Plan(steps=[], programs=list(ALLOWED), error=Message(code="program_not_allowed", params={"program": argv[0]}))
+            return refuse(Message(code="program_not_allowed", params={"program": argv[0]}))
+        if argv and o != "core" and argv[0] not in TYPE_PROGRAMS:  # mount, umount, blkid, df are core's job
+            return refuse(Message(code="program_not_allowed_for_type", params={"program": argv[0]}))
         if argv and argv[0] == "rsync" and not posixpath.normpath(argv[-1]).startswith(mp + "/"):
             # the only place rsync may write to is the mounted target
-            return Plan(steps=[], programs=list(ALLOWED), error=Message(code="destination_outside_target"))
-        if argv and argv[0] == "find" and (e := _find_error(argv, item.source)):
-            return Plan(steps=[], programs=list(ALLOWED), error=e)
+            return refuse(Message(code="destination_outside_target"))
+        if argv and argv[0] == "rsync" and (e := rsync_error(argv, item.source, mp, target.rsync_flags, target.name)):
+            return refuse(e)
+        if argv and argv[0] == "find" and (e := find_error(argv, item.source)):
+            return refuse(e)
         for i, a in enumerate(argv):
             if m := FILE_PLACEHOLDER.match(a):
                 # a captured list may only feed `rsync --files-from`, once, after the step that captured it
                 if argv[0] != "rsync" or argv[i - 1] != "--files-from" or m[1] not in captured or m[1] in used:
-                    return Plan(steps=[], programs=list(ALLOWED), error=Message(code="capture_misuse", params={"name": m[1]}))
+                    return refuse(Message(code="capture_misuse", params={"name": m[1]}))
                 used.add(m[1])
         cap = s.get("capture")
         if cap:
             name = cap.get("name", "")
-            if (argv[:1] != ["find"] or name in captured or not _under(cap.get("root", ""), item.source)
+            if (argv[:1] != ["find"] or name in captured or not under(cap.get("root", ""), item.source)
                     or posixpath.normpath(cap["root"]) != posixpath.normpath(item.source)):
-                return Plan(steps=[], programs=list(ALLOWED), error=Message(code="capture_misuse", params={"name": name}))
+                return refuse(Message(code="capture_misuse", params={"name": name}))
             captured.add(name)
         steps.append(Step(n=n, origin=o, title=Message(**title), why=Message(**why) if why else None,
                           argv=argv, skipped=bool(s.get("skipped")) or not argv,

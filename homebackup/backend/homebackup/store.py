@@ -39,6 +39,7 @@ from .models import (
     TargetView,
 )
 from .plans import BUILTIN_TYPES, build_plan, load_types, mountpoint, type_ctx
+from .policy import SOURCE_ROOTS
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
 
@@ -53,7 +54,6 @@ class BadPath(Exception):
     pass
 
 
-SOURCE_ROOTS = ("/homeassistant", "/backup", "/media", "/share")
 BROWSE_LIMIT = 500
 
 
@@ -300,7 +300,7 @@ class Store:
                 if code != 0 or not sink:
                     return TargetTest(ok=False, problem=Message(code="drive_not_found"))
                 device = sink[-1].strip()
-            dummy = Item(id="test", name="test", source="/", target_id=probe.id, target_path="x", schedule="0 0 * * *")
+            dummy = Item(id="test", name="test", source="/media", target_id=probe.id, target_path="x", schedule="0 0 * * *")
             mount = self.plan_for_target(dummy, probe).steps
             argv = next(s.argv for s in mount if s.argv[:1] == ["mount"])
             Path(mp).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point

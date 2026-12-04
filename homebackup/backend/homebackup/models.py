@@ -103,16 +103,16 @@ class LogLine(BaseModel):
     msg: str
 
 
+class Check(BaseModel):
+    level: Literal["ok", "warning", "error"]
+    message: Message
+
+
 class Plan(BaseModel):
     steps: list[Step]
     programs: list[str]
     error: Message | None = None
-    notes: list[Message] = []  # type findings that do not block the plan (e.g. no database dump found)
-
-
-class Check(BaseModel):
-    level: Literal["ok", "warning", "error"]
-    message: Message
+    notes: list[Check] = []  # findings that do not stop the plan: type notes, preflight errors, overlap
 
 
 class Folder(BaseModel):
@@ -229,8 +229,12 @@ class BackupType(BaseModel):
     id: str
     name: str
     version: str = "1"
+    description: str = ""
     builtin: bool = True
-    error: str | None = None
+    state: Literal["ok", "error", "needs_approval"] = "ok"
+    error: Message | None = None  # why a type is not usable; detail is raw technical text
+    fingerprint: str | None = None  # user types: sha256 of type.json + plan.py, what the admin approves
+    approved: bool | None = None  # user types only
 
 
 class Entry(BaseModel):
