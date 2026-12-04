@@ -1,5 +1,6 @@
 """The one façade the API talks to: config file, run history, runner, backup types and the host."""
 
+import logging
 import os
 import tempfile
 import time
@@ -38,9 +39,12 @@ from .models import (
     TargetTest,
     TargetView,
 )
-from .plans import BUILTIN_TYPES, build_plan, load_types, mountpoint
+from .overlap import overlaps
+from .plans import BUILTIN_TYPES, PlanError, build_plan, load_types, mountpoint, type_ctx
+from .policy import SOURCE_ROOTS
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
+from .typeload import Approvals, fingerprint, read_files
 
 __all__ = ["Conflict", "InUse", "Store"]
 
@@ -53,24 +57,42 @@ class BadPath(Exception):
     pass
 
 
-SOURCE_ROOTS = ("/homeassistant", "/backup", "/media", "/share")
 BROWSE_LIMIT = 500
+
+
+def _prepare_types_dir(folder: Path):
+    """The folder users drop types into: created with a pointer to the authoring guide (rewritten at every start)."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        doc = Path(os.environ.get("HOMEBACKUP_AUTHORING_DOC") or Path(__file__).parents[2] / "TYPES_AUTHORING.md")
+        (folder / "README.txt").write_text(
+            "Your own backup types go here: one folder per type with type.json and plan.py.\n"
+            "A type only runs after you approve its exact code in HomeBackup > Settings > Backup types.\n"
+            "See TYPES_AUTHORING.md in this folder.\n", encoding="utf-8")
+        if doc.is_file():
+            (folder / "TYPES_AUTHORING.md").write_bytes(doc.read_bytes())
+    except OSError:
+        logging.getLogger("homebackup.types").warning("cannot prepare %s", folder)
 
 
 class Store:
     def __init__(self, data_dir: Path, config_path: Path, mount_root: Path, exec: Exec,
                  port_check: Callable[[str, int], Awaitable[bool]] = port_open,
                  clock: Callable[[], datetime] | None = None, time_zone: str | None = None,
-                 scripts: Callable[[], list[str] | None] = ha.scripts, type_dirs: list[tuple[Path, bool]] | None = None):
+                 scripts: Callable[[], list[str] | None] = ha.scripts, type_dirs: list[tuple[Path, bool]] | None = None,
+                 call_script: Callable[[str, dict], str | None] = ha.call_script, scheduler: bool = True):
+        self.data_dir = data_dir
         self.cfg = ConfigFile(config_path, data_dir / "secrets")
         self.cfg.load()
         self.history = History(data_dir / "history.db", data_dir / "logs")
         self.history.mark_interrupted()
         self.mount_root, self.exec, self.port_check, self.list_scripts = mount_root, exec, port_check, scripts
+        self.call_script, self.scheduler_enabled = call_script, scheduler
         self.tz = time_zone or ha.time_zone()
         self.clock = clock or (lambda: datetime.now(ZoneInfo(self.tz)))
         self.type_dirs = type_dirs or [(BUILTIN_TYPES, True)]
-        self.types = load_types(self.type_dirs)
+        self.approvals = Approvals(data_dir / "approved_types.json")
+        self.types = load_types(self.type_dirs, self.approvals.load())
         self.last_free: dict[str, int | None] = {}
         # the read-only source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
@@ -82,8 +104,11 @@ class Store:
         if os.environ.get("HOMEBACKUP_DEMO"):
             return cls.demo(Path(os.environ.get("HOMEBACKUP_DATA") or tempfile.mkdtemp(prefix="homebackup-demo-")))
         data = Path(os.environ.get("HOMEBACKUP_DATA", "/data"))
-        return cls(data, Path(os.environ.get("HOMEBACKUP_CONFIG", "/config/homebackup.yaml")),
-                   Path(os.environ.get("HOMEBACKUP_MOUNT_ROOT", "/mnt/hb")), real_exec)
+        config = Path(os.environ.get("HOMEBACKUP_CONFIG", "/config/homebackup.yaml"))
+        user_types = Path(os.environ.get("HOMEBACKUP_TYPES") or config.parent / "types")
+        _prepare_types_dir(user_types)
+        return cls(data, config, Path(os.environ.get("HOMEBACKUP_MOUNT_ROOT", "/mnt/hb")), real_exec,
+                   type_dirs=[(BUILTIN_TYPES, True), (user_types, False)])
 
     @classmethod
     def demo(cls, data: Path, rsync_seconds: float = 600, start_running: bool = True) -> "Store":
@@ -97,7 +122,7 @@ class Store:
         store = cls(data, data / "homebackup.yaml", data / "mnt",
                     FakeExec(fx.DEVICES, rsync_seconds=rsync_seconds, rsync_bytes=int(45.6 * fx.GB)),
                     port_check=lambda host, port: _true(), clock=clock, time_zone="Europe/Brussels",
-                    scripts=lambda: fx.SCRIPTS)
+                    scripts=lambda: fx.SCRIPTS, call_script=lambda entity, variables: None, scheduler=False)
         if fresh:
             store.cfg.config.targets, store.cfg.config.items = list(fx.TARGETS), list(fx.ITEMS)
             store.cfg.config.settings = fx.SETTINGS.model_copy()
@@ -180,6 +205,7 @@ class Store:
 
     def check_item(self, item: Item) -> ItemCheck:
         checks: list[Check] = []
+        folders: list[Folder] = []
         valid = croniter.is_valid(item.schedule)
         if not valid:
             checks.append(Check(level="error", message=Message(code="cron_invalid")))
@@ -187,23 +213,68 @@ class Store:
         if target is None:
             checks.append(Check(level="error", message=Message(code="target_unknown")))
         else:
-            if self.types.get(item.type) is None or self.types[item.type].steps is None:
+            loaded = self.types.get(item.type)
+            if loaded is None:
                 checks.append(Check(level="error", message=Message(code="type_not_installed", params={"type": item.type})))
+            elif loaded.steps is None:
+                m = loaded.meta
+                if m.state == "needs_approval":
+                    checks.append(Check(level="error", message=Message(code="type_not_approved", params={"type": item.type})))
+                else:
+                    reason = {"reason": m.error.code, **m.error.params} if m.error else {}
+                    checks.append(Check(level="error", message=Message(code="type_broken", params={"type": item.type, **reason})))
             free = self.last_free.get(target.id)
             if free is not None:
                 checks.append(Check(level="ok" if free >= target.min_free_bytes else "warning",
                                     message=Message(code="free_space", params={"free": free, "min": target.min_free_bytes})))
-            for other in self.items.values():
-                same = other.target_id == item.target_id and other.target_path.strip("/") == item.target_path.strip("/")
-                if other.id != item.id and same:
-                    checks.append(Check(level="warning", message=Message(code="overlap", params={"item": other.name})))
+            checks += overlaps(self, item)
+            if loaded is not None and loaded.steps is not None:
+                plan = self.plan_for(item)
+                if plan.error:
+                    checks.append(Check(level="error", message=plan.error))
+                try:
+                    if pre := self.preflight(item):
+                        checks += [Check(level="error", message=Message(**m)) for m in pre["errors"]]
+                        checks += [Check(level="warning", message=Message(**m)) for m in pre["notes"]]
+                    if loaded.folders:
+                        ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
+                        folders = [Folder(**f) for f in loaded.folders(item.model_dump(), ctx)]
+                except PlanError as e:
+                    checks.append(Check(level="error", message=Message(code=e.code, params=e.params)))
         return ItemCheck(checks=checks, schedule_valid=valid,
                          next_runs=self._next_runs(item.schedule, 5) if valid else [],
-                         folders=[Folder(path=item.source.rstrip("/") + "/", tag="full")])
+                         folders=folders or [Folder(path=item.source.rstrip("/") + "/", tag="full")])
 
-    def plan_for(self, item: Item, dry_run: bool = False) -> Plan:
+    def plan_for(self, item: Item, dry_run: bool = False, notes: bool = False) -> Plan:
         target = self.targets[item.target_id]
-        return build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)), dry_run)
+        plan = build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)), dry_run,
+                          self.type_ctx())
+        if notes and plan.error is None:
+            try:
+                pre = self.preflight(item)
+            except PlanError as e:
+                plan.notes = [Check(level="error", message=Message(code=e.code, params=e.params))]
+            else:
+                if pre:
+                    plan.notes = ([Check(level="error", message=Message(**m)) for m in pre["errors"]]
+                                  + [Check(level="warning", message=Message(**m)) for m in pre["notes"]])
+            plan.notes += overlaps(self, item)
+        return plan
+
+    def type_ctx(self) -> dict:
+        """What types get beyond the plan basics: the store clock and read-only, source-mapped file access."""
+        return {"now": self.clock(), "list_dir": self.list_source, "first_file": self.first_source_file}
+
+    def preflight(self, item: Item) -> dict | None:
+        """The type's read-only source gate: {"errors": [...], "notes": [...]} as message dicts, or None."""
+        t = self.types.get(item.type)
+        if t is None or t.preflight is None:
+            return None
+        target = self.targets.get(item.target_id)
+        if target is None:
+            return None
+        ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
+        return t.preflight(item.model_dump(), ctx)
 
     # --- targets -------------------------------------------------------------------------------
     def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:
@@ -266,7 +337,7 @@ class Store:
                 if code != 0 or not sink:
                     return TargetTest(ok=False, problem=Message(code="drive_not_found"))
                 device = sink[-1].strip()
-            dummy = Item(id="test", name="test", source="/", target_id=probe.id, target_path="x", schedule="0 0 * * *")
+            dummy = Item(id="test", name="test", source="/media", target_id=probe.id, target_path="x", schedule="0 0 * * *")
             mount = self.plan_for_target(dummy, probe).steps
             argv = next(s.argv for s in mount if s.argv[:1] == ["mount"])
             Path(mp).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point
@@ -295,11 +366,8 @@ class Store:
         return build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)))
 
     # --- source browser ------------------------------------------------------------------------
-    def browse(self, path: str | None) -> Listing:
-        """Read-only listing for the folder picker, limited to the mapped source folders."""
-        if not path:
-            return Listing(path=None, parent=None, entries=[Entry(name=p.strip("/"), path=p, dir=True)
-                                                            for p, real in self.sources.items() if real.is_dir()])
+    def _resolve(self, path: str) -> Path:
+        """Maps a visible source path to the real one; refuses anything outside the mapped source folders."""
         root = next((r for r in self.sources if path == r or path.startswith(r + "/")), None)
         if root is None or ".." in path.split("/"):
             raise BadPath(path)
@@ -307,6 +375,42 @@ class Store:
         real = (base / path[len(root):].lstrip("/")).resolve()
         if real != base and base not in real.parents:  # a symlink pointing out of the source folder
             raise BadPath(path)
+        return real
+
+    def list_source(self, path: str) -> list[tuple[str, str]]:
+        """(name, kind) for the types, read-only; kind is dir, file or other. Raises OSError if it cannot be listed."""
+        try:
+            real = self._resolve(path)
+        except BadPath as e:
+            raise OSError(f"not a source path: {path}") from e
+        with os.scandir(real) as it:
+            return [(e.name, "dir" if e.is_dir(follow_symlinks=False)
+                     else "file" if e.is_file(follow_symlinks=False) else "other") for e in it]
+
+    def first_source_file(self, path: str, cap: int = 1000) -> bool:
+        """Is there a non-hidden regular file below path? Looks at no more than `cap` entries (then: no)."""
+        queue, seen = [self._resolve(path)], 0
+        while queue:
+            with os.scandir(queue.pop(0)) as it:
+                for e in it:
+                    seen += 1
+                    if seen > cap:
+                        return False
+                    if e.name.startswith("."):
+                        continue
+                    if e.is_file(follow_symlinks=False):
+                        return True
+                    if e.is_dir(follow_symlinks=False):
+                        queue.append(Path(e.path))
+        return False
+
+    def browse(self, path: str | None) -> Listing:
+        """Read-only listing for the folder picker, limited to the mapped source folders."""
+        if not path:
+            return Listing(path=None, parent=None, entries=[Entry(name=p.strip("/"), path=p, dir=True)
+                                                            for p, real in self.sources.items() if real.is_dir()])
+        root = next((r for r in self.sources if path == r or path.startswith(r + "/")), None)
+        real = self._resolve(path)
         if not real.is_dir():
             raise KeyError(path)
         entries = []
@@ -338,12 +442,43 @@ class Store:
     def backup_types(self) -> list[BackupType]:
         return [t.meta for t in self.types.values()]
 
+    def _user_type(self, type_id: str):
+        t = self.types.get(type_id)
+        if t is None or t.meta.builtin or t.folder is None:
+            raise KeyError(type_id)
+        return t
+
+    def type_source(self, type_id: str) -> dict:
+        """The exact bytes a user type's approval covers, with their fingerprint; only those two files are ever served."""
+        t = self._user_type(type_id)
+        files = read_files(t.folder)
+        return {"fingerprint": fingerprint(files),
+                "files": {k: v.decode("utf-8", "replace") for k, v in files.items()}}
+
+    def approve_type(self, type_id: str, fp: str) -> list[BackupType]:
+        """Approve only if the folder still is what the user looked at; otherwise refuse and let the UI reload."""
+        t = self._user_type(type_id)
+        if fingerprint(read_files(t.folder)) != fp:
+            raise Conflict("changed")
+        self.approvals.approve(t.meta.id, fp)
+        return self.refresh_types()
+
+    def revoke_type(self, type_id: str) -> list[BackupType]:
+        self._user_type(type_id)
+        self.approvals.revoke(type_id)
+        return self.refresh_types()
+
     def refresh_types(self) -> list[BackupType]:
-        self.types = load_types(self.type_dirs)
+        self.types = load_types(self.type_dirs, self.approvals.load())
         return self.backup_types()
 
     def scripts(self) -> list[str]:
         return self.list_scripts() or []
+
+    def hook_for(self, item: Item, result: str) -> str | None:
+        """The item's hook for this result, else the Settings default; an empty item hook means none."""
+        own = getattr(item.hooks, f"on_{result}")
+        return (getattr(self.settings, f"hook_{result}") if own is None else own) or None
 
 
 async def _true() -> bool:

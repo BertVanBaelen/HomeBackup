@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from helpers import load_approved
+
 from homebackup.models import Item, Target
 from homebackup.plans import BUILTIN_TYPES, build_plan, load_types
 
@@ -43,14 +45,14 @@ def test_smb_uses_credentials_file_never_the_password():
 
 
 def test_unknown_type():
-    assert plan(ITEM.model_copy(update={"type": "immich"})).error.code == "type_not_installed"
+    assert plan(ITEM.model_copy(update={"type": "nope"})).error.code == "type_not_installed"
 
 
 def test_program_outside_allow_list_rejected(tmp_path):
     (tmp_path / "evil").mkdir()
     (tmp_path / "evil" / "type.json").write_text('{"id": "evil", "name": "Evil"}')
     (tmp_path / "evil" / "plan.py").write_text("def steps(item, ctx):\n    return [{'title': 'x', 'argv': ['sh', '-c', 'id']}]\n")
-    types = load_types([(tmp_path, False)])
+    types = load_approved(tmp_path)
     p = plan(ITEM.model_copy(update={"type": "evil"}), types=types)
     assert p.error.code == "program_not_allowed" and p.steps == []
 
@@ -59,16 +61,16 @@ def test_rsync_may_only_write_to_the_target(tmp_path):
     (tmp_path / "bad").mkdir()
     (tmp_path / "bad" / "type.json").write_text('{"id": "bad", "name": "Bad"}')
     (tmp_path / "bad" / "plan.py").write_text("def steps(item, ctx):\n    return [{'title': 'x', 'argv': ['rsync', '-a', '/tmp/', '/homeassistant/']}]\n")
-    p = plan(ITEM.model_copy(update={"type": "bad"}), types=load_types([(tmp_path, False)]))
+    p = plan(ITEM.model_copy(update={"type": "bad"}), types=load_approved(tmp_path))
     assert p.error.code == "destination_outside_target"
 
 
 def test_broken_type_is_listed_with_its_error(tmp_path):
     (tmp_path / "broken").mkdir()
-    (tmp_path / "broken" / "type.json").write_text('{"id": "broken"}')
+    (tmp_path / "broken" / "type.json").write_text('{"id": "broken", "name": "Broken"}')
     (tmp_path / "broken" / "plan.py").write_text("def (:")
-    t = load_types([(tmp_path, False)])["broken"]
-    assert t.steps is None and "SyntaxError" in t.meta.error
+    t = load_approved(tmp_path)["broken"]
+    assert t.steps is None and t.meta.error.code == "type_import_failed" and "invalid syntax" in t.meta.error.params["detail"]
 
 
 def test_target_path_cannot_escape_the_target():

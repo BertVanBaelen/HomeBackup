@@ -26,6 +26,14 @@ test('shows the running card, the overdue item and every backup item as designed
   expect(screen.getAllByText('mirror · deletes').length).toBeGreaterThan(0)
 })
 
+test('queued items show their place in the queue', async () => {
+  mockApi({ status: { ...api.status as object, queue: ['it1', 'it5'] } })
+  renderPage(<Dashboard />)
+  expect((await screen.findAllByText('Queued · #1')).length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Queued · #2').length).toBeGreaterThan(0)
+  expect(screen.getAllByRole('button', { name: 'Run ha-config now' })[0]).toBeDisabled()
+})
+
 test('Run now needs a hold: a short click does nothing, a full hold starts the run', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   const calls = mockApi()

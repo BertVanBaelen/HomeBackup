@@ -18,6 +18,22 @@ def test_openapi_published(client):
     assert {"/api/v1/status", "/api/v1/items/check", "/api/v1/targets/test", "/api/v1/types/refresh"} <= set(paths)
 
 
+def test_scheduler_runs_for_the_real_store_only(store, monkeypatch):
+    started = []
+
+    async def loop(self, interval=60):
+        started.append(self.s)
+
+    monkeypatch.setattr("homebackup.main.Scheduler.loop", loop)
+    with TestClient(create_app(store=store)):
+        pass
+    assert started == []  # the demo store keeps its frozen sample clock and history
+    store.scheduler_enabled = True
+    with TestClient(create_app(store=store)):
+        pass
+    assert started == [store]
+
+
 def test_only_ingress_proxy_allowed(store):
     other = TestClient(create_app(store=store), client=("172.30.33.5", 50000))
     assert other.get("/api/v1/status").status_code == 403

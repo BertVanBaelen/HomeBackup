@@ -38,7 +38,7 @@ test('selecting a step opens or closes it', async () => {
 })
 
 test('a type that is not installed shows the error and blocks running', async () => {
-  mockApi()
+  mockApi({ 'items/it4/plan': { steps: [], programs: [], notes: [], error: { code: 'type_not_installed', params: { type: 'immich' } } } })
   open('/items/it4/plan')
   expect(await screen.findByRole('alert')).toHaveTextContent('The type immich is not installed.')
   expect(screen.queryByRole('list', { name: 'Steps' })).not.toBeInTheDocument()

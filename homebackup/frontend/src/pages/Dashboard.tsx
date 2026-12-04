@@ -147,7 +147,8 @@ function ItemRow({ it, route, status }: { it: ItemView; route: string; status: S
     : t('kind.immich_recent', { n: it.window, unit: t(`unit_short.${it.window_unit}`) })
 
   const state = progress ? 'running' : last?.status ?? 'success'
-  const statusText = queued ? t('dashboard.queued')
+  const queuePos = status.queue.indexOf(it.id) + 1
+  const statusText = queued ? t('dashboard.queued_pos', { pos: queuePos })
     : progress ? t('dashboard.running_pct', { pct: Math.floor(progress.percent) })
     : last ? t(`result.${last.status}`) : '—'
   const started = last ? new Date(last.started) : undefined

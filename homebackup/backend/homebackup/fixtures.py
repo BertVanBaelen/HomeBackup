@@ -19,7 +19,7 @@ ITEMS = [
          schedule="0 14 * * *"),
     Item(id="it3", name="immich-full-monthly", type="immich", source="/media/immich", target_id="tg1",
          target_path="immich", immich_mode="full", delete=True, schedule="0 5 1 * *"),
-    Item(id="it4", name="immich-recent", type="immich", source="/media/immich", target_id="tg1", target_path="immich",
+    Item(id="it4", name="immich-recent", type="immich", source="/media/immich", target_id="tg1", target_path="immich-recent",
          immich_mode="recent", window=2, window_unit="months", schedule="0 3 * * *",
          hooks=Hooks(on_failure="script.backup_failed")),
     Item(id="it5", name="ha-config", type="rsync", source="/homeassistant", target_id="tg3", target_path="homeassistant",

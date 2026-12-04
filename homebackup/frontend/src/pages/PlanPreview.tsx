@@ -115,6 +115,12 @@ export function PlanPreview() {
         </div>
       ) : (
         <>
+          {(plan.notes ?? []).map((n) => (
+            <div key={n.message.code + JSON.stringify(n.message.params)} role="status" className="flex items-start gap-3 rounded-[14px] border border-line bg-panel2 px-4 py-3.5">
+              <TriangleAlert aria-hidden className={`mt-px size-5 shrink-0 ${n.level === 'error' ? 'text-fail' : 'text-warn'}`} />
+              <span>{msg(n.message)}</span>
+            </div>
+          ))}
           <div role="status" className="flex items-start gap-3 rounded-[14px] bg-accent px-4 py-3.5 text-accent-foreground">
             <Info aria-hidden className="mt-px size-5 shrink-0" />
             <span><strong>{t('plan.preview_strong')}</strong> {t('plan.preview_text')}</span>

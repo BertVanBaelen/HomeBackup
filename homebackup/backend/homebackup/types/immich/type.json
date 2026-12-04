@@ -1,0 +1,6 @@
+{
+  "id": "immich",
+  "name": "Immich",
+  "version": "1",
+  "description": "Copy Immich's database dumps first, then its media (full, or only recently changed files)."
+}

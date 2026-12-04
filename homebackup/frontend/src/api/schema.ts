@@ -353,6 +353,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/types/{type_id}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Type Source */
+        get: operations["type_source_api_v1_types__type_id__source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/types/{type_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Type */
+        post: operations["approve_type_api_v1_types__type_id__approve_post"];
+        /** Revoke Type */
+        delete: operations["revoke_type_api_v1_types__type_id__approve_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scripts": {
         parameters: {
             query?: never;
@@ -374,6 +409,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Approve */
+        Approve: {
+            /** Fingerprint */
+            fingerprint: string;
+        };
         /** Attention */
         Attention: {
             /** Item Id */
@@ -394,12 +434,36 @@ export interface components {
              */
             version: string;
             /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
              * Builtin
              * @default true
              */
             builtin: boolean;
-            /** Error */
-            error?: string | null;
+            /**
+             * State
+             * @default ok
+             * @enum {string}
+             */
+            state: "ok" | "error" | "needs_approval";
+            error?: components["schemas"]["Message"] | null;
+            /** Fingerprint */
+            fingerprint?: string | null;
+            /** Approved */
+            approved?: boolean | null;
+        };
+        /**
+         * Capture
+         * @description A `find` step whose stdout becomes a validated file list for a later rsync `--files-from {file:name}`.
+         */
+        Capture: {
+            /** Name */
+            name: string;
+            /** Root */
+            root: string;
         };
         /** Check */
         Check: {
@@ -630,6 +694,11 @@ export interface components {
             /** Programs */
             programs: string[];
             error?: components["schemas"]["Message"] | null;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: components["schemas"]["Check"][];
         };
         /** Progress */
         Progress: {
@@ -809,6 +878,9 @@ export interface components {
              * @default false
              */
             skipped: boolean;
+            capture?: components["schemas"]["Capture"] | null;
+            /** Guard */
+            guard?: string[] | null;
         };
         /** StepResult */
         StepResult: {
@@ -828,6 +900,9 @@ export interface components {
              * @default false
              */
             skipped: boolean;
+            capture?: components["schemas"]["Capture"] | null;
+            /** Guard */
+            guard?: string[] | null;
             /** Exit Code */
             exit_code?: number | null;
             /** Duration S */
@@ -978,6 +1053,15 @@ export interface components {
             status: components["schemas"]["TargetStatus"];
             /** Used By */
             used_by: string[];
+        };
+        /** TypeSource */
+        TypeSource: {
+            /** Fingerprint */
+            fingerprint: string;
+            /** Files */
+            files: {
+                [key: string]: string;
+            };
         };
         /** ValidationError */
         ValidationError: {
@@ -1725,6 +1809,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackupType"][];
+                };
+            };
+        };
+    };
+    type_source_api_v1_types__type_id__source_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TypeSource"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_type_api_v1_types__type_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approve"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupType"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_type_api_v1_types__type_id__approve_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupType"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -29,7 +29,18 @@ from .models import (
     TargetTest,
     TargetView,
 )
+from .scheduler import Scheduler
 from .store import BadPath, Conflict, InUse, Store
+from .typeload import PlanError
+
+
+class TypeSource(BaseModel):
+    fingerprint: str
+    files: dict[str, str]
+
+
+class Approve(BaseModel):
+    fingerprint: str
 
 
 class RunPage(BaseModel):
@@ -97,11 +108,11 @@ def build_api(store: Store) -> APIRouter:
     def plan_unsaved(item: Item, dry_run: bool = False) -> Plan:
         if item.target_id not in store.targets:
             raise HTTPException(422, "Unknown target")
-        return store.plan_for(item, dry_run)
+        return store.plan_for(item, dry_run, notes=True)
 
     @api.get("/items/{item_id}/plan")
     def plan(item_id: str, dry_run: bool = False) -> Plan:
-        return store.plan_for(item_or_404(item_id), dry_run)
+        return store.plan_for(item_or_404(item_id), dry_run, notes=True)
 
     @api.post("/items/{item_id}/run")
     def run_now(item_id: str, dry_run: bool = False) -> Status:
@@ -202,6 +213,31 @@ def build_api(store: Store) -> APIRouter:
     def refresh_types() -> list[BackupType]:
         return store.refresh_types()
 
+    @api.get("/types/{type_id:path}/source")
+    def type_source(type_id: str) -> TypeSource:
+        try:
+            return TypeSource(**store.type_source(type_id))
+        except KeyError:
+            raise HTTPException(404, "Type not found") from None
+        except PlanError:
+            raise HTTPException(409, "Type files cannot be read") from None
+
+    @api.post("/types/{type_id:path}/approve")
+    def approve_type(type_id: str, body: Approve) -> list[BackupType]:
+        try:
+            return store.approve_type(type_id, body.fingerprint)
+        except KeyError:
+            raise HTTPException(404, "Type not found") from None
+        except (Conflict, PlanError):
+            raise HTTPException(409, "The type changed since you looked at it") from None
+
+    @api.delete("/types/{type_id:path}/approve")
+    def revoke_type(type_id: str) -> list[BackupType]:
+        try:
+            return store.revoke_type(type_id)
+        except KeyError:
+            raise HTTPException(404, "Type not found") from None
+
     @api.get("/scripts")
     def scripts() -> list[str]:
         return store.scripts()
@@ -220,11 +256,14 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         worker = asyncio.create_task(store.runner.worker())
+        sched = asyncio.create_task(Scheduler(store).loop()) if store.scheduler_enabled else None
         yield
         worker.cancel()
+        if sched:
+            sched.cancel()
 
     # No /docs: Swagger UI loads from a CDN and the add-on makes no outside requests.
-    app = FastAPI(title="HomeBackup", version="0.3.0", openapi_url="/api/v1/openapi.json",
+    app = FastAPI(title="HomeBackup", version="0.5.0", openapi_url="/api/v1/openapi.json",
                   docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.store = store
     allowed = {INGRESS_PROXY, "127.0.0.1", "::1", *extra_clients}

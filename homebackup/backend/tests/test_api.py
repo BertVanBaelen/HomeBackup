@@ -66,7 +66,7 @@ def test_item_crud_and_check(client):
     assert client.get(f"/api/v1/items/{created['id']}").json()["name"] == "pictures"
     check = client.post("/api/v1/items/check", json={**new, "target_path": "immich"}).json()
     assert check["schedule_valid"] and len(check["next_runs"]) == 5
-    assert {c["message"]["params"].get("item") for c in check["checks"]} >= {"immich-full-monthly", "immich-recent"}
+    assert {c["message"]["params"].get("item") for c in check["checks"]} >= {"immich-full-monthly"}
     bad = client.post("/api/v1/items/check", json={**new, "schedule": "nope"}).json()
     assert not bad["schedule_valid"] and bad["checks"][0]["message"]["code"] == "cron_invalid"
     assert client.post("/api/v1/items", json={**new, "source": "relative"}).status_code == 422
@@ -78,7 +78,7 @@ def test_plan_for_saved_and_unsaved(client):
     assert [s["origin"] for s in plan["steps"]] == ["core", "core", "rsync", "core"]
     assert plan["programs"] == ["mount", "umount", "blkid", "df", "rsync", "find"]
     immich = client.get("/api/v1/items/it4/plan").json()
-    assert immich["error"]["code"] == "type_not_installed"  # the Immich type arrives in 0.5
+    assert immich["error"] is None and [s["origin"] for s in immich["steps"]].count("immich") == 4
     unsaved = client.post("/api/v1/plans", params={"dry_run": True}, json={
         "name": "x", "source": "/share", "target_id": "tg1", "target_path": "x", "schedule": "0 1 * * *"}).json()
     assert unsaved["steps"][0]["argv"] == ["blkid", "-U", "3E4F-91AB"] and "--dry-run" in unsaved["steps"][3]["argv"]
@@ -111,7 +111,7 @@ def test_settings_config_types_scripts(client):
     assert client.put("/api/v1/settings", json={**s, "keep_runs": 0}).status_code == 422
     cfg = client.get("/api/v1/config").json()
     assert cfg["valid"] and cfg["items"] == 5 and cfg["targets"] == 3
-    assert [t["id"] for t in client.post("/api/v1/types/refresh").json()] == ["rsync"]
+    assert [t["id"] for t in client.post("/api/v1/types/refresh").json()] == ["immich", "rsync"]
     assert "script.backup_ok" in client.get("/api/v1/scripts").json()
 
 
@@ -166,3 +166,51 @@ def test_browse_cannot_leave_the_source_folders(client):
     for bad in ["/data", "/etc", "/media/../data", "/mediaX", "relative"]:
         assert client.get("/api/v1/browse", params={"path": bad}).status_code == 400, bad
     assert client.get("/api/v1/browse", params={"path": "/media/nope"}).status_code == 404
+
+
+def _user_type(store, tmp_path, plan="def steps(item, ctx):\n    return []\n"):
+    d = tmp_path / "usertypes" / "mine"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "type.json").write_text('{"id": "mine", "name": "Mine"}')
+    (d / "plan.py").write_text(plan)
+    store.type_dirs.append((tmp_path / "usertypes", False))
+    store.refresh_types()
+    return d
+
+
+def test_user_type_needs_approval_then_runs(client, store, tmp_path):
+    _user_type(store, tmp_path)
+    t = next(t for t in client.get("/api/v1/types").json() if t["id"] == "mine")
+    assert t["state"] == "needs_approval" and t["approved"] is False and t["error"]["code"] == "type_not_approved"
+    src = client.get("/api/v1/types/mine/source").json()
+    assert src["fingerprint"] == t["fingerprint"] and set(src["files"]) == {"type.json", "plan.py"}
+    assert client.post("/api/v1/types/mine/approve", json={"fingerprint": "0" * 64}).status_code == 409
+    ok = client.post("/api/v1/types/mine/approve", json={"fingerprint": src["fingerprint"]}).json()
+    assert next(x for x in ok if x["id"] == "mine")["state"] == "ok"
+    assert (store.data_dir / "approved_types.json").exists()
+    revoked = client.delete("/api/v1/types/mine/approve").json()
+    assert next(x for x in revoked if x["id"] == "mine")["state"] == "needs_approval"
+
+
+def test_edit_after_approval_is_not_trusted_and_approve_of_old_fingerprint_is_refused(client, store, tmp_path):
+    d = _user_type(store, tmp_path)
+    fp = client.get("/api/v1/types/mine/source").json()["fingerprint"]
+    client.post("/api/v1/types/mine/approve", json={"fingerprint": fp})
+    (d / "plan.py").write_text("def steps(item, ctx):\n    return [{'title': 'x', 'argv': ['rsync']}]\n")
+    store.refresh_types()
+    assert next(t for t in client.get("/api/v1/types").json() if t["id"] == "mine")["state"] == "needs_approval"
+    assert client.post("/api/v1/types/mine/approve", json={"fingerprint": fp}).status_code == 409
+
+
+def test_builtin_and_unknown_types_have_no_source_or_approval(client):
+    assert client.get("/api/v1/types/rsync/source").status_code == 404
+    assert client.post("/api/v1/types/rsync/approve", json={"fingerprint": "x"}).status_code == 404
+    assert client.get("/api/v1/types/nope/source").status_code == 404
+
+
+def test_item_with_unapproved_type_cannot_run(client, store, tmp_path):
+    _user_type(store, tmp_path)
+    item = store.items["it5"].model_copy(update={"type": "mine"})
+    chk = store.check_item(item)
+    assert any(c.message.code == "type_not_approved" for c in chk.checks)
+    assert store.plan_for(item).error.code == "type_not_approved"

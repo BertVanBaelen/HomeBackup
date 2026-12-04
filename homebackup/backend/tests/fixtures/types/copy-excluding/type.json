@@ -1,0 +1,6 @@
+{
+  "id": "copy-excluding",
+  "name": "Copy, skipping a folder",
+  "version": "1",
+  "description": "Copies the source and leaves out a folder called cache."
+}

@@ -37,12 +37,17 @@ test('loads an existing item into the form with its next runs and checks', async
   expect(screen.getByRole('link', { name: 'Preview plan' })).toHaveAttribute('href', '/items/it5/plan')
 })
 
-test('shows the overlap banner when the check reports one', async () => {
+test('shows each overlap finding and says when the run is blocked', async () => {
   const check = api['POST items/check'] as { checks: unknown[] }
-  mockApi({ 'POST items/check': { ...check, checks: [{ level: 'warning', message: { code: 'overlap', params: { item: 'ha-backups' } } }] } })
+  mockApi({ 'POST items/check': { ...check, checks: [
+    { level: 'error', message: { code: 'overlap_delete', params: { item: 'ha-backups', dest: '/homeassistant' } } },
+    { level: 'warning', message: { code: 'overlap_shared', params: { item: 'photos', dest: '/media' } } },
+  ] } })
   renderPage(<ItemEditor />, it5)
-  expect(await screen.findByText('Shares a destination with ha-backups')).toBeInTheDocument()
-  expect(screen.getByText(/Both write to nas-backup\/homeassistant\./)).toBeInTheDocument()
+  expect(await screen.findByText('Overlaps with other items')).toBeInTheDocument()
+  expect(screen.getAllByText('Deleting on the target would remove files of ha-backups in /homeassistant.').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Shares /media with photos.').length).toBeGreaterThan(0)
+  expect(screen.getByText('This item will not run until the overlap is resolved.')).toBeInTheDocument()
 })
 
 test('Save sends the edited item with PUT and goes back to the dashboard', async () => {
@@ -133,4 +138,15 @@ test('a new item starts with the defaults and has no delete, preview or dry run'
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await screen.findByText('navigated away')
   expect(writes(calls).map((c) => c.call)).toEqual(['POST items'])
+})
+
+test('Immich: the hint is accurate and deleting is only offered in Full mode', async () => {
+  mockApi({ types: [{ id: 'immich', name: 'Immich', version: '1', builtin: true, error: null }] })
+  renderPage(<ItemEditor />, { path: '/items/:id', url: '/items/it4' })
+  expect(await screen.findByText(/always copied in full\. Everything else is limited to the window/)).toBeInTheDocument()
+  expect(screen.getByText(/UPLOAD_LOCATION/)).toBeInTheDocument()
+  expect(screen.getByRole('switch', { name: /Delete files on the target/ })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: /Full/ }))
+  expect(screen.queryByRole('switch', { name: /Delete files on the target/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /turn on/i })).toBeInTheDocument()
 })

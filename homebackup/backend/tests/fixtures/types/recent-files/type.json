@@ -1,0 +1,6 @@
+{
+  "id": "recent-files",
+  "name": "Recent files",
+  "version": "1",
+  "description": "Copies only files changed since the start of today."
+}

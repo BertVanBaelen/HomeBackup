@@ -1,10 +1,19 @@
+import re
 from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from . import ha
+
 Result = Literal["success", "warning", "failure", "running"]
 Trigger = Literal["scheduled", "manual", "dry_run"]
+
+
+def _script_or_empty(v: str | None) -> str | None:
+    if v and not re.fullmatch(ha.SCRIPT_ID, v):
+        raise ValueError("must be a Home Assistant script (script.<name>)")
+    return v
 
 
 class Hooks(BaseModel):
@@ -12,6 +21,8 @@ class Hooks(BaseModel):
     on_success: str | None = None
     on_warning: str | None = None
     on_failure: str | None = None
+
+    _scripts = field_validator("on_success", "on_warning", "on_failure")(_script_or_empty)
 
 
 class Message(BaseModel):
@@ -58,6 +69,12 @@ class RunSummary(BaseModel):
     message: Message | None = None
 
 
+class Capture(BaseModel):
+    """A `find` step whose stdout becomes a validated file list for a later rsync `--files-from {file:name}`."""
+    name: str = Field(pattern=r"^\w+$")
+    root: str  # every listed path must be below it; must equal the item's source
+
+
 class Step(BaseModel):
     n: int
     origin: str  # "core" or the type id
@@ -65,6 +82,9 @@ class Step(BaseModel):
     why: Message | None = None
     argv: list[str] = []  # empty = no command (skipped step)
     skipped: bool = False
+    capture: Capture | None = None
+    # deleting steps: the type's preflight runs again right before them; these note codes also stop the run
+    guard: list[str] | None = None
 
 
 class StepResult(Step):
@@ -83,15 +103,16 @@ class LogLine(BaseModel):
     msg: str
 
 
+class Check(BaseModel):
+    level: Literal["ok", "warning", "error"]
+    message: Message
+
+
 class Plan(BaseModel):
     steps: list[Step]
     programs: list[str]
     error: Message | None = None
-
-
-class Check(BaseModel):
-    level: Literal["ok", "warning", "error"]
-    message: Message
+    notes: list[Check] = []  # findings that do not stop the plan: type notes, preflight errors, overlap
 
 
 class Folder(BaseModel):
@@ -187,6 +208,7 @@ class Settings(BaseModel):
     hook_success: str | None = None
     hook_warning: str | None = None
     hook_failure: str | None = None
+    _scripts = field_validator("hook_success", "hook_warning", "hook_failure")(_script_or_empty)
     overdue_days: int = Field(7, ge=1)
     keep_runs: int = Field(30, ge=1)
     keep_days: int = Field(90, ge=1)
@@ -207,8 +229,12 @@ class BackupType(BaseModel):
     id: str
     name: str
     version: str = "1"
+    description: str = ""
     builtin: bool = True
-    error: str | None = None
+    state: Literal["ok", "error", "needs_approval"] = "ok"
+    error: Message | None = None  # why a type is not usable; detail is raw technical text
+    fingerprint: str | None = None  # user types: sha256 of type.json + plan.py, what the admin approves
+    approved: bool | None = None  # user types only
 
 
 class Entry(BaseModel):

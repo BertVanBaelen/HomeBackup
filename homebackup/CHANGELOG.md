@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.0
+- **Immich preset.** Pick Immich's media folder (`UPLOAD_LOCATION`) as the source. HomeBackup first copies every database dump Immich keeps in `backups/` (it makes no dump of its own and needs no Immich credentials), then the media. **Full** copies everything except `thumbs/` and `encoded-video/` (switch *Include thumbnails* on to copy those too). **Recent** copies the dumps and profile pictures in full and only files changed within the window (days or calendar months, by the file's modification time) from the other media folders.
+- **Safety.** The source is checked before the drive is mounted. Deleting on the target needs proof that the source really holds photos, and is not offered in Recent mode. With no dump found, the run ends as a Warning, never Success. The check is repeated right before a deleting step.
+- Recent mode lists files with a read-only `find` whose list is validated before `rsync` uses it. Plans can now include `find` steps (restricted to the source, no `-exec`/`-delete`).
+- Plan preview and the item check show these findings.
+- **Your own backup types.** Add a folder with `type.json` and `plan.py` to `types/` next to the config file; `TYPES_AUTHORING.md` is copied there and describes the contract. A type runs only after you approve it in Settings (hold-to-confirm, with the code shown first). Approval is tied to a fingerprint of both files; changing either asks again, and unapproved code is never imported. Calls into a type run off the main loop with a 10 second limit.
+- **Policy for all types.** The source must be inside the mapped folders, rsync flags follow an allow-list, and user types may only run `rsync` and `find`. Existing items or targets with other sources or flags now show a plan error.
+- **Overlap.** A deleting item is blocked (`overlap_delete`) while another enabled item on the same target copies into the same folder; other overlaps are warnings in the item check and plan preview. Disabled items do not count.
+- New API: `GET /types/{id}/source`, `POST /types/{id}/approve`, `DELETE /types/{id}/approve`; `BackupType` has `description`, `state`, `error` (a message), `fingerprint`, `approved`.
+
+## 0.4.0
+- **Schedules.** Items run on their cron schedule in the Home Assistant time zone. HomeBackup checks at start-up and every minute, and catches up a missed schedule once. A new item waits for its next scheduled time. A scheduled run whose drive or share is not available waits instead of failing.
+- **Queue.** One run at a time in a FIFO queue (the Dashboard shows each item's place). An item that is already queued or running is refused a second request.
+- **Needs attention** shows items whose last good run is older than the overdue limit.
+- **Hooks.** After a run ends, the default or per-item Home Assistant script for success, warning or failure is called through the HA API with `item`, `result`, `files`, `bytes`, `deleted`, `exit_code` and `message`. Dry runs and cancelled runs call no hook, a failing hook is only logged, and script ids are checked (`script.…`). No shell scripts.
+
 ## 0.3.3
 - Fix: opening HomeBackup showed `{"detail":"Not Found"}`. Home Assistant's init system started the add-on without the image's environment, so the UI folder (and the Supervisor token) were missing. The add-on now starts through `with-contenv` and also finds the UI without the variable.
 - Live progress uses polling (every 2 s during a run, 10 s otherwise) instead of a long-lived stream, which web proxies such as corporate gateways cut off (502 Bad Gateway).

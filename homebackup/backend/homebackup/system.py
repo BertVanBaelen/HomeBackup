@@ -16,7 +16,7 @@ class NotAllowed(Exception):
 
 
 class Exec(Protocol):
-    async def __call__(self, argv: list[str], on_line: Callable[[str], None]) -> int: ...
+    async def __call__(self, argv: list[str], on_line: Callable[[str], None], stdout_to: str | None = None) -> int: ...
 
 
 def check_argv(argv: list[str]):
@@ -24,15 +24,26 @@ def check_argv(argv: list[str]):
         raise NotAllowed(argv[0] if argv else "")
 
 
-async def real_exec(argv: list[str], on_line: Callable[[str], None]) -> int:
-    """Runs one allow-listed program; cancelling the awaiting task terminates it."""
+async def real_exec(argv: list[str], on_line: Callable[[str], None], stdout_to: str | None = None) -> int:
+    """Runs one allow-listed program; cancelling the awaiting task terminates it.
+
+    With `stdout_to` the program's stdout goes to that file as raw bytes (e.g. `find -print0`) and only
+    stderr is read line by line."""
     check_argv(argv)
+    if stdout_to:
+        with open(stdout_to, "wb") as out:  # noqa: ASYNC230 - opening a local temp file is instant
+            proc = await asyncio.create_subprocess_exec(*argv, stdout=out, stderr=asyncio.subprocess.PIPE)
+            return await _pump(proc, proc.stderr, on_line)
     proc = await asyncio.create_subprocess_exec(
         *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    return await _pump(proc, proc.stdout, on_line)
+
+
+async def _pump(proc: asyncio.subprocess.Process, stream, on_line: Callable[[str], None]) -> int:
     try:
-        assert proc.stdout
+        assert stream
         buf = b""
-        while chunk := await proc.stdout.read(4096):
+        while chunk := await stream.read(4096):
             # rsync --info=progress2 ends progress updates with \r, not \n
             buf += chunk
             *lines, buf = re.split(rb"[\r\n]", buf)
@@ -111,11 +122,25 @@ class FakeExec:
         self.rsync_seconds, self.rsync_bytes = rsync_seconds, rsync_bytes
         self.exit_codes = exit_codes or {}
         self.calls: list[list[str]] = []
+        # tests: called with every argv before it is simulated; an int return value is the exit code
+        self.on_call: Callable[[list[str]], int | None] | None = None
+        self.find_output: list[bytes] | None = None  # what `find` lists; None = a believable sample
 
-    async def __call__(self, argv: list[str], on_line: Callable[[str], None]) -> int:
+    async def __call__(self, argv: list[str], on_line: Callable[[str], None], stdout_to: str | None = None) -> int:
         check_argv(argv)
         self.calls.append(argv)
         prog = argv[0]
+        forced = self.on_call(argv) if self.on_call else None
+        if prog == "find":
+            root = argv[1].rstrip("/").encode()
+            files = self.find_output if self.find_output is not None else [
+                root + b"/library/admin/2026/11/IMG_2214.HEIC", root + b"/upload/family/2026/10/PXL_20261031.jpg"]
+            if stdout_to:
+                with open(stdout_to, "wb") as f:  # noqa: ASYNC230
+                    f.write(b"".join(p + b"\0" for p in files))
+            return self.exit_codes.get("find", 0) if forced is None else forced
+        if forced is not None:
+            return forced
         if prog in self.exit_codes:
             return self.exit_codes[prog]
         if prog == "blkid":

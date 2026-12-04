@@ -68,8 +68,8 @@ function Editor({ initial, types, targets, settings, scripts }: {
   const errors = fieldErrors(save.error)
   const saved = !!initial.id
   const type = types.find((x) => x.id === form.type)
-  const target = targets.find((x) => x.id === form.target_id)
-  const overlap = check?.checks.find((c) => c.message.code === 'overlap')
+  const overlaps = check?.checks.filter((c) => c.message.code.startsWith('overlap_')) ?? []
+  const blocked = overlaps.some((c) => c.level === 'error')
   let when: string | null = null
   try { when = scheduleText(form.schedule) } catch { /* invalid cron: the check lists it */ }
 
@@ -110,12 +110,14 @@ function Editor({ initial, types, targets, settings, scripts }: {
         </div>
       </div>
 
-      {overlap && (
-        <div role="status" className="flex items-start gap-3 rounded-[14px] border border-warn-ic/40 bg-warn-bg px-4 py-3.5 text-warn">
-          <StatusIcon status="warning" className="mt-px text-warn" />
+      {overlaps.length > 0 && (
+        <div role="status" className={cn('flex items-start gap-3 rounded-[14px] border px-4 py-3.5',
+          blocked ? 'border-fail/40 bg-fail-bg text-fail' : 'border-warn-ic/40 bg-warn-bg text-warn')}>
+          <StatusIcon status={blocked ? 'failure' : 'warning'} className="mt-px" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <strong>{t('editor.overlap_title', { item: overlap.message.params?.item })}</strong>
-            <span>{t('editor.overlap_body', { dest: `${target?.name ?? '?'}/${form.target_path}` })}</span>
+            <strong>{t('editor.overlap_title')}</strong>
+            {overlaps.map((c, i) => <span key={i}>{msg(c.message)}</span>)}
+            {blocked && <span>{t('editor.overlap_blocked')}</span>}
           </div>
         </div>
       )}
@@ -133,8 +135,8 @@ function Editor({ initial, types, targets, settings, scripts }: {
             </div>
             <div role="group" aria-label={t('editor.type')} className={cardGrid}>
               {types.map((ty) => (
-                <Card key={ty.id} on={ty.id === form.type} disabled={!!ty.error} onClick={() => pickType(ty.id)}
-                  title={ty.name} desc={ty.error ?? t(`editor.type_desc.${ty.id}`, { defaultValue: '' })} />
+                <Card key={ty.id} on={ty.id === form.type} disabled={ty.state !== 'ok'} onClick={() => pickType(ty.id)}
+                  title={ty.name} desc={ty.error ? msg(ty.error) : ty.state === 'needs_approval' ? t('settings.state_needs_approval') : ty.description || t(`editor.type_desc.${ty.id}`, { defaultValue: '' })} />
               ))}
             </div>
             {type && !type.builtin && (
@@ -147,7 +149,7 @@ function Editor({ initial, types, targets, settings, scripts }: {
 
           <section aria-labelledby="ed-copy" className={section}>
             <h2 id="ed-copy" className={h2}>{t('editor.copy')}</h2>
-            <SourceField label={t('editor.source')} hint={t('editor.source_hint')} error={errors.source}
+            <SourceField label={t('editor.source')} hint={t(form.type === 'immich' ? 'editor.source_hint_immich' : 'editor.source_hint')} error={errors.source}
               value={form.source} onChange={(source) => set({ source })} />
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-4">
               <div className="flex min-w-0 flex-col gap-1.5">
@@ -165,7 +167,7 @@ function Editor({ initial, types, targets, settings, scripts }: {
                   <span id="ed-mode" className="font-semibold">{t('editor.immich_mode')}</span>
                   <div role="group" aria-labelledby="ed-mode" className={cardGrid}>
                     {(['recent', 'full'] as const).map((m) => (
-                      <Card key={m} on={form.immich_mode === m} onClick={() => set({ immich_mode: m })}
+                      <Card key={m} on={form.immich_mode === m} onClick={() => set(m === 'recent' ? { immich_mode: m, delete: false } : { immich_mode: m })}
                         title={t(`editor.mode.${m}`)} desc={t(`editor.mode.${m}_desc`)} />
                     ))}
                   </div>
@@ -199,12 +201,14 @@ function Editor({ initial, types, targets, settings, scripts }: {
             <h2 id="ed-cleanup" className={h2}>{t('editor.cleanup')}</h2>
             <div className="flex min-h-11 items-center justify-between gap-4">
               <span id="ed-delete" className="font-semibold">{t('editor.delete_label')}</span>
-              {form.delete
+              {form.type === 'immich' && form.immich_mode !== 'full'
+                ? <Switch on={false} disabled labelledBy="ed-delete" />
+                : form.delete
                 ? <Switch on labelledBy="ed-delete" warn onClick={() => set({ delete: false })} />
                 : <HoldConfirm variant="orange" icon={Trash2} label={t('editor.turn_on')} completeLabel={t('editor.turned_on')}
                     aria-describedby="ed-delete" className="shrink-0 px-4" onConfirm={() => set({ delete: true })} />}
             </div>
-            <span className={hint}>{t('editor.delete_hint')}</span>
+            <span className={hint}>{t(form.type === 'immich' && form.immich_mode !== 'full' ? 'editor.delete_full_only' : 'editor.delete_hint')}</span>
             <span className={cn('inline-flex h-[26px] items-center self-start rounded-full px-2.5 text-[12.5px] font-semibold',
               form.delete ? 'bg-warn-bg text-warn' : 'bg-ok-bg text-ok')}>
               {t(form.delete ? 'editor.mirror' : 'editor.safe')}
@@ -330,10 +334,10 @@ function Field({ id, label, hint: h, error, children }: { id: string; label: str
   )
 }
 
-function Switch({ on, warn, labelledBy, onClick }: { on: boolean; warn?: boolean; labelledBy: string; onClick: () => void }) {
+function Switch({ on, warn, disabled, labelledBy, onClick }: { on: boolean; warn?: boolean; disabled?: boolean; labelledBy: string; onClick?: () => void }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-labelledby={labelledBy} onClick={onClick}
-      className="inline-flex h-11 w-14 shrink-0 items-center justify-center border-0 bg-transparent p-0">
+    <button type="button" role="switch" aria-checked={on} aria-labelledby={labelledBy} onClick={onClick} disabled={disabled}
+      className="inline-flex h-11 disabled:opacity-50 w-14 shrink-0 items-center justify-center border-0 bg-transparent p-0">
       <span className={cn('flex h-8 w-[52px] items-center rounded-full p-[3px]',
         on ? 'justify-end' : 'justify-start', on ? (warn ? 'bg-[#b45309]' : 'bg-brand') : 'bg-field-line')}>
         <span className="size-[26px] rounded-full bg-white" />
