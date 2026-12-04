@@ -94,6 +94,7 @@
   },
   "dashboard": {
     "queued": "Queued",
+    "queued_pos": "Queued · #{{pos}}",
     "queued_n": "{{count}} queued",
     "running_now": "Running now",
     "started": "Started {{time}}",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+- **Schedules.** Items run on their cron schedule in the Home Assistant time zone. HomeBackup checks at start-up and every minute, and catches up a missed schedule once. A new item waits for its next scheduled time. A scheduled run whose drive or share is not available waits instead of failing.
+- **Queue.** One run at a time in a FIFO queue (the Dashboard shows each item's place). An item that is already queued or running is refused a second request.
+- **Needs attention** shows items whose last good run is older than the overdue limit.
+- **Hooks.** After a run ends, the default or per-item Home Assistant script for success, warning or failure is called through the HA API with `item`, `result`, `files`, `bytes`, `deleted`, `exit_code` and `message`. Dry runs and cancelled runs call no hook, a failing hook is only logged, and script ids are checked (`script.…`). No shell scripts.
+
 ## 0.3.3
 - Fix: opening HomeBackup showed `{"detail":"Not Found"}`. Home Assistant's init system started the add-on without the image's environment, so the UI folder (and the Supervisor token) were missing. The add-on now starts through `with-contenv` and also finds the UI without the variable.
 - Live progress uses polling (every 2 s during a run, 10 s otherwise) instead of a long-lived stream, which web proxies such as corporate gateways cut off (502 Bad Gateway).

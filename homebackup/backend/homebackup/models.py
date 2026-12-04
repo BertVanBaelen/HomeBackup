@@ -1,10 +1,19 @@
+import re
 from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from . import ha
+
 Result = Literal["success", "warning", "failure", "running"]
 Trigger = Literal["scheduled", "manual", "dry_run"]
+
+
+def _script_or_empty(v: str | None) -> str | None:
+    if v and not re.fullmatch(ha.SCRIPT_ID, v):
+        raise ValueError("must be a Home Assistant script (script.<name>)")
+    return v
 
 
 class Hooks(BaseModel):
@@ -12,6 +21,8 @@ class Hooks(BaseModel):
     on_success: str | None = None
     on_warning: str | None = None
     on_failure: str | None = None
+
+    _scripts = field_validator("on_success", "on_warning", "on_failure")(_script_or_empty)
 
 
 class Message(BaseModel):
@@ -187,6 +198,7 @@ class Settings(BaseModel):
     hook_success: str | None = None
     hook_warning: str | None = None
     hook_failure: str | None = None
+    _scripts = field_validator("hook_success", "hook_warning", "hook_failure")(_script_or_empty)
     overdue_days: int = Field(7, ge=1)
     keep_runs: int = Field(30, ge=1)
     keep_days: int = Field(90, ge=1)

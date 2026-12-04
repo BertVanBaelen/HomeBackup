@@ -29,6 +29,7 @@ from .models import (
     TargetTest,
     TargetView,
 )
+from .scheduler import Scheduler
 from .store import BadPath, Conflict, InUse, Store
 
 
@@ -220,11 +221,14 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         worker = asyncio.create_task(store.runner.worker())
+        sched = asyncio.create_task(Scheduler(store).loop()) if store.scheduler_enabled else None
         yield
         worker.cancel()
+        if sched:
+            sched.cancel()
 
     # No /docs: Swagger UI loads from a CDN and the add-on makes no outside requests.
-    app = FastAPI(title="HomeBackup", version="0.3.0", openapi_url="/api/v1/openapi.json",
+    app = FastAPI(title="HomeBackup", version="0.4.0", openapi_url="/api/v1/openapi.json",
                   docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.store = store
     allowed = {INGRESS_PROXY, "127.0.0.1", "::1", *extra_clients}

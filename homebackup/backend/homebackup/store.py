@@ -61,12 +61,14 @@ class Store:
     def __init__(self, data_dir: Path, config_path: Path, mount_root: Path, exec: Exec,
                  port_check: Callable[[str, int], Awaitable[bool]] = port_open,
                  clock: Callable[[], datetime] | None = None, time_zone: str | None = None,
-                 scripts: Callable[[], list[str] | None] = ha.scripts, type_dirs: list[tuple[Path, bool]] | None = None):
+                 scripts: Callable[[], list[str] | None] = ha.scripts, type_dirs: list[tuple[Path, bool]] | None = None,
+                 call_script: Callable[[str, dict], str | None] = ha.call_script, scheduler: bool = True):
         self.cfg = ConfigFile(config_path, data_dir / "secrets")
         self.cfg.load()
         self.history = History(data_dir / "history.db", data_dir / "logs")
         self.history.mark_interrupted()
         self.mount_root, self.exec, self.port_check, self.list_scripts = mount_root, exec, port_check, scripts
+        self.call_script, self.scheduler_enabled = call_script, scheduler
         self.tz = time_zone or ha.time_zone()
         self.clock = clock or (lambda: datetime.now(ZoneInfo(self.tz)))
         self.type_dirs = type_dirs or [(BUILTIN_TYPES, True)]
@@ -97,7 +99,7 @@ class Store:
         store = cls(data, data / "homebackup.yaml", data / "mnt",
                     FakeExec(fx.DEVICES, rsync_seconds=rsync_seconds, rsync_bytes=int(45.6 * fx.GB)),
                     port_check=lambda host, port: _true(), clock=clock, time_zone="Europe/Brussels",
-                    scripts=lambda: fx.SCRIPTS)
+                    scripts=lambda: fx.SCRIPTS, call_script=lambda entity, variables: None, scheduler=False)
         if fresh:
             store.cfg.config.targets, store.cfg.config.items = list(fx.TARGETS), list(fx.ITEMS)
             store.cfg.config.settings = fx.SETTINGS.model_copy()
@@ -344,6 +346,11 @@ class Store:
 
     def scripts(self) -> list[str]:
         return self.list_scripts() or []
+
+    def hook_for(self, item: Item, result: str) -> str | None:
+        """The item's hook for this result, else the Settings default; an empty item hook means none."""
+        own = getattr(item.hooks, f"on_{result}")
+        return (getattr(self.settings, f"hook_{result}") if own is None else own) or None
 
 
 async def _true() -> bool:

@@ -91,6 +91,7 @@
   },
   "dashboard": {
     "queued": "In wachtrij",
+    "queued_pos": "In wachtrij · #{{pos}}",
     "queued_n": "{{count}} in wachtrij",
     "running_now": "Nu bezig",
     "started": "Gestart {{time}}",

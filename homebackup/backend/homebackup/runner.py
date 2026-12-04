@@ -150,7 +150,25 @@ class Runner:
         s.history.save(run)
         s.history.prune(s.settings.keep_runs, s.settings.keep_days, s.clock())
         self.current = self.progress = None
+        await self._hook(run, item.name, s.hook_for(item, run.status))
         return run
+
+    async def _hook(self, run: RunDetail, item_name: str, script: str | None):
+        """Calls the HA script for this result. A failing hook is only logged: it never changes the run."""
+        if not script or run.trigger == "dry_run" or (run.message and run.message.code == "cancelled"):
+            return
+        variables = {"item": item_name, "result": run.status, "files": run.files or 0, "bytes": run.bytes or 0,
+                     "deleted": run.deleted or 0, "exit_code": run.exit_code,
+                     "message": run.message.code if run.message else ""}
+        try:
+            error = await asyncio.to_thread(self.s.call_script, script, variables)
+        except Exception as e:  # noqa: BLE001 - whatever the hook does, the run is already finished
+            error = f"{type(e).__name__}: {e}"
+        log = self.s.history.log
+        if error:
+            log(run.id, "WARN", f"Hook {script} failed: {error}", self.s.clock())
+        else:
+            log(run.id, "INFO", f"Hook {script} called", self.s.clock())
 
     async def _step(self, run: RunDetail, st: StepResult, argv: list[str], log) -> tuple[int, list[str]]:
         lines: list[str] = []

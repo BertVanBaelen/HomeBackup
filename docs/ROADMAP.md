@@ -8,7 +8,7 @@ HomeBackup is a Home Assistant add-on that copies HA data, Immich and media to U
 | 1 | 0.1.0 | UI on a fixture API ✅ | `add-ui-shell-mock-api` |
 | 2 | 0.2.0 | Real config and targets ✅ | `add-real-backups` |
 | 3 | 0.3.0 | Backup engine: plan and run ✅ | `add-real-backups` |
-| 4 | 0.4.0 | Schedules, conflicts, hooks | `add-scheduler`, `add-hooks` |
+| 4 | 0.4.0 | Schedules, conflicts, hooks ✅ | `add-scheduler`, `add-hooks` |
 | 5 | 0.5.0 | Immich preset | `add-immich-type` |
 | 6 | 0.6.0 | HA integration and polish | `add-ha-entities`, `add-retention` |
 | 7 | 1.0.0 | Release | `release-1-0` |
@@ -42,7 +42,7 @@ Goal: a Generic rsync item runs for real, by hand.
 - The dashboard, run details and history use real data. The sample data lives on as demo mode (`HOMEBACKUP_DEMO=1`) for development, screenshots and tests.
 - Phases 2 and 3 were built together in one change (`add-real-backups`), and the remaining screens (milestone 1b) landed with them.
 
-## Phase 4: Schedules, conflicts, hooks (0.4.0)
+## Phase 4: Schedules, conflicts, hooks (0.4.0) ✅
 Goal: unattended operation.
 - Cron scheduler in the HA time zone. Missed runs are caught up once, on start-up or when the target appears.
 - One run at a time: a FIFO queue shown on the Dashboard. A duplicate request for an item already queued or running is refused.
