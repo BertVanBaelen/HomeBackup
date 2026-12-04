@@ -68,8 +68,8 @@ function Editor({ initial, types, targets, settings, scripts }: {
   const errors = fieldErrors(save.error)
   const saved = !!initial.id
   const type = types.find((x) => x.id === form.type)
-  const target = targets.find((x) => x.id === form.target_id)
-  const overlap = check?.checks.find((c) => c.message.code === 'overlap')
+  const overlaps = check?.checks.filter((c) => c.message.code.startsWith('overlap_')) ?? []
+  const blocked = overlaps.some((c) => c.level === 'error')
   let when: string | null = null
   try { when = scheduleText(form.schedule) } catch { /* invalid cron: the check lists it */ }
 
@@ -110,12 +110,14 @@ function Editor({ initial, types, targets, settings, scripts }: {
         </div>
       </div>
 
-      {overlap && (
-        <div role="status" className="flex items-start gap-3 rounded-[14px] border border-warn-ic/40 bg-warn-bg px-4 py-3.5 text-warn">
-          <StatusIcon status="warning" className="mt-px text-warn" />
+      {overlaps.length > 0 && (
+        <div role="status" className={cn('flex items-start gap-3 rounded-[14px] border px-4 py-3.5',
+          blocked ? 'border-fail/40 bg-fail-bg text-fail' : 'border-warn-ic/40 bg-warn-bg text-warn')}>
+          <StatusIcon status={blocked ? 'failure' : 'warning'} className="mt-px" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <strong>{t('editor.overlap_title', { item: overlap.message.params?.item })}</strong>
-            <span>{t('editor.overlap_body', { dest: `${target?.name ?? '?'}/${form.target_path}` })}</span>
+            <strong>{t('editor.overlap_title')}</strong>
+            {overlaps.map((c, i) => <span key={i}>{msg(c.message)}</span>)}
+            {blocked && <span>{t('editor.overlap_blocked')}</span>}
           </div>
         </div>
       )}
@@ -133,8 +135,8 @@ function Editor({ initial, types, targets, settings, scripts }: {
             </div>
             <div role="group" aria-label={t('editor.type')} className={cardGrid}>
               {types.map((ty) => (
-                <Card key={ty.id} on={ty.id === form.type} disabled={!!ty.error} onClick={() => pickType(ty.id)}
-                  title={ty.name} desc={ty.error ?? t(`editor.type_desc.${ty.id}`, { defaultValue: '' })} />
+                <Card key={ty.id} on={ty.id === form.type} disabled={ty.state !== 'ok'} onClick={() => pickType(ty.id)}
+                  title={ty.name} desc={ty.error ? msg(ty.error) : ty.state === 'needs_approval' ? t('settings.state_needs_approval') : ty.description || t(`editor.type_desc.${ty.id}`, { defaultValue: '' })} />
               ))}
             </div>
             {type && !type.builtin && (

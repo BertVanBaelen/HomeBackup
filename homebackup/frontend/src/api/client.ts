@@ -120,4 +120,12 @@ export const useTestTarget = () => useMutation({ mutationFn: (t: TargetIn) => ca
 export const useSaveSettings = () => useInvalidating((s: Settings) => call<Settings>('settings', { method: 'PUT', json: s }))
 export const useCheckConfig = () => useInvalidating(() => call<ConfigStatus>('config/check', { method: 'POST' }))
 export const useRefreshTypes = () => useInvalidating(() => call<BackupType[]>('types/refresh', { method: 'POST' }))
+export type TypeSource = S['TypeSource']
+/** The exact bytes an approval covers; fetched only when the user opens "Show code". */
+export const useTypeSource = (id: string, enabled: boolean) => useQuery({
+  queryKey: ['type-source', id], queryFn: () => call<TypeSource>(`types/${id}/source`), enabled, staleTime: 0, gcTime: 0,
+})
+export const useApproveType = () => useInvalidating(({ id, fingerprint }: { id: string; fingerprint: string }) =>
+  call<BackupType[]>(`types/${id}/approve`, { method: 'POST', json: { fingerprint } }))
+export const useRevokeType = () => useInvalidating((id: string) => call<BackupType[]>(`types/${id}/approve`, { method: 'DELETE' }))
 

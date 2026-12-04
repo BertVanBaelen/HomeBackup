@@ -1,9 +1,12 @@
 import { type ChangeEvent, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  type Settings as SettingsT, fieldErrors, useCheckConfig, useConfigStatus, useRefreshTypes, useSaveSettings,
-  useScripts, useSettings, useTypes,
+  type BackupType, type Settings as SettingsT, fieldErrors, useApproveType, useCheckConfig, useConfigStatus, useRefreshTypes,
+  useRevokeType, useSaveSettings, useScripts, useSettings, useTypeSource, useTypes,
 } from '@/api/client'
+import { ShieldCheck } from 'lucide-react'
+import { HoldConfirm } from '@/components/hb/HoldConfirm'
+import { msg } from '@/lib/messages'
 import { Segmented } from '@/components/hb/Segmented'
 import { Select } from '@/components/hb/Select'
 import { StatusIcon } from '@/components/hb/Status'
@@ -134,16 +137,7 @@ export function Settings() {
 
           <Section id="set-types" title={t('settings.types')} hint={t('settings.types_hint')}>
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
-              {types?.map((ty) => (
-                <li key={ty.id} className="flex flex-col gap-0.5">
-                  <span className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="font-semibold">{ty.name}</span>
-                    <span className="font-mono text-[12.5px] text-faint">{ty.id}</span>
-                    <span className="text-[13px] text-faint">· {t(ty.builtin ? 'settings.builtin' : 'settings.user_type')}</span>
-                  </span>
-                  {ty.error && <span className="text-[13px] text-fail [overflow-wrap:anywhere]">{ty.error}</span>}
-                </li>
-              ))}
+              {types?.map((ty) => <TypeRow key={ty.id} ty={ty} />)}
             </ul>
             <button type="button" onClick={() => refresh.mutate()} disabled={refresh.isPending} className={cn(GHOST, 'self-start')}>
               {t('settings.refresh')}
@@ -196,3 +190,63 @@ function Section({ id, title, hint, children }: { id: string; title: string; hin
 }
 
 const Err = ({ msg }: { msg?: string }) => (msg ? <span role="alert" className="text-[13px] text-fail">{msg}</span> : null)
+
+function TypeRow({ ty }: { ty: BackupType }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const source = useTypeSource(ty.id, open)
+  const approve = useApproveType()
+  const revoke = useRevokeType()
+  const fp = source.data?.fingerprint ?? ty.fingerprint
+  const state = ty.builtin ? null : ty.state === 'needs_approval' ? 'needs_approval' : ty.state === 'error' ? 'error' : 'approved'
+  return (
+    <li className="flex flex-col gap-1.5">
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-semibold">{ty.name}</span>
+        <span className="font-mono text-[12.5px] text-faint">{ty.id}</span>
+        <span className="text-[13px] text-faint">· {t(ty.builtin ? 'settings.builtin' : 'settings.user_type')}</span>
+        {state && (
+          <span className={cn('text-[13px] font-semibold', state === 'approved' ? 'text-ok' : state === 'error' ? 'text-fail' : 'text-warn')}>
+            · {t(`settings.state_${state}`)}
+          </span>
+        )}
+      </span>
+      {ty.description && <span className="text-[13px] text-soft">{ty.description}</span>}
+      {ty.error && <span className="text-[13px] text-fail [overflow-wrap:anywhere]">{msg(ty.error)}</span>}
+      {!ty.builtin && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn(GHOST, 'min-h-9 px-3 text-[13px]')}>
+              {t(open ? 'settings.hide_code' : 'settings.show_code')}
+            </button>
+            {state === 'approved' && (
+              <button type="button" onClick={() => revoke.mutate(ty.id)} disabled={revoke.isPending} className={cn(GHOST, 'min-h-9 px-3 text-[13px]')}>
+                {t('settings.revoke')}
+              </button>
+            )}
+          </div>
+          {open && (
+            <div className="flex min-w-0 flex-col gap-2">
+              {source.data && Object.entries(source.data.files).map(([name, text]) => (
+                <div key={name} className="flex flex-col gap-1">
+                  <span className="font-mono text-[12.5px] text-faint">{name}</span>
+                  <pre tabIndex={0} aria-label={name} className="m-0 max-h-80 overflow-auto rounded-lg bg-panel2 p-3 font-mono text-[12.5px]">{text}</pre>
+                </div>
+              ))}
+              {fp && <span className="font-mono text-[12.5px] text-faint [overflow-wrap:anywhere]">{t('settings.fingerprint', { fp: fp.slice(0, 16) })}</span>}
+              {state === 'needs_approval' && source.data && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-[13px] text-warn">{t('settings.approve_warning')}</span>
+                  {/* the fingerprint of the code just shown: if the files change meanwhile the server answers 409 */}
+                  <HoldConfirm variant="orange" icon={ShieldCheck} label={t('settings.hold_approve')} completeLabel={t('settings.approved_done')}
+                    onConfirm={() => approve.mutate({ id: ty.id, fingerprint: source.data.fingerprint })} className="self-start" />
+                  {approve.isError && <span role="alert" className="text-[13px] text-fail">{approve.error.message}</span>}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}

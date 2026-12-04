@@ -93,7 +93,7 @@
   "log_level": "info"
  },
  "config": {
-  "path": "C:\\Temp\\tmpbnhudflx\\homebackup.yaml",
+  "path": "C:\\Temp\\tmp5o27ghcv\\homebackup.yaml",
   "valid": true,
   "items": 5,
   "targets": 3,
@@ -101,11 +101,26 @@
  },
  "types": [
   {
+   "id": "immich",
+   "name": "Immich",
+   "version": "1",
+   "description": "Copy Immich's database dumps first, then its media (full, or only recently changed files).",
+   "builtin": true,
+   "state": "ok",
+   "error": null,
+   "fingerprint": null,
+   "approved": null
+  },
+  {
    "id": "rsync",
    "name": "Generic rsync",
    "version": "1",
+   "description": "Copy one source folder to a folder on the target.",
    "builtin": true,
-   "error": null
+   "state": "ok",
+   "error": null,
+   "fingerprint": null,
+   "approved": null
   }
  ],
  "scripts": [
@@ -155,7 +170,7 @@
   "type": "immich",
   "source": "/media/immich",
   "target_id": "tg1",
-  "target_path": "immich",
+  "target_path": "immich-recent",
   "immich_mode": "recent",
   "window": 2,
   "window_unit": "months",
@@ -186,11 +201,13 @@
      "-t",
      "cifs",
      "-o",
-     "credentials=C:\\Temp\\tmpbnhudflx\\secrets\\tg3.cred,rw",
+     "credentials=C:\\Temp\\tmp5o27ghcv\\secrets\\tg3.cred,rw",
      "//nas.local/backup",
-     "C:/Temp/tmpbnhudflx/mnt/tg3"
+     "C:/Temp/tmp5o27ghcv/mnt/tg3"
     ],
-    "skipped": false
+    "skipped": false,
+    "capture": null,
+    "guard": null
    },
    {
     "n": 2,
@@ -207,9 +224,11 @@
      "df",
      "--output=avail",
      "-B1",
-     "C:/Temp/tmpbnhudflx/mnt/tg3"
+     "C:/Temp/tmp5o27ghcv/mnt/tg3"
     ],
-    "skipped": false
+    "skipped": false,
+    "capture": null,
+    "guard": null
    },
    {
     "n": 3,
@@ -233,9 +252,11 @@
      "--stats",
      "--mkpath",
      "/homeassistant/",
-     "C:/Temp/tmpbnhudflx/mnt/tg3/homeassistant/"
+     "C:/Temp/tmp5o27ghcv/mnt/tg3/homeassistant/"
     ],
-    "skipped": false
+    "skipped": false,
+    "capture": null,
+    "guard": null
    },
    {
     "n": 4,
@@ -250,9 +271,11 @@
     },
     "argv": [
      "umount",
-     "C:/Temp/tmpbnhudflx/mnt/tg3"
+     "C:/Temp/tmp5o27ghcv/mnt/tg3"
     ],
-    "skipped": false
+    "skipped": false,
+    "capture": null,
+    "guard": null
    }
   ],
   "programs": [
@@ -263,10 +286,232 @@
    "rsync",
    "find"
   ],
-  "error": null
+  "error": null,
+  "notes": []
  },
  "items/it4/plan": {
-  "steps": [],
+  "steps": [
+   {
+    "n": 1,
+    "origin": "core",
+    "title": {
+     "code": "step_find",
+     "params": {}
+    },
+    "why": {
+     "code": "why_find",
+     "params": {}
+    },
+    "argv": [
+     "blkid",
+     "-U",
+     "3E4F-91AB"
+    ],
+    "skipped": false,
+    "capture": null,
+    "guard": null
+   },
+   {
+    "n": 2,
+    "origin": "core",
+    "title": {
+     "code": "step_mount",
+     "params": {}
+    },
+    "why": {
+     "code": "why_mount",
+     "params": {}
+    },
+    "argv": [
+     "mount",
+     "-t",
+     "exfat",
+     "-o",
+     "rw,noatime",
+     "{device}",
+     "C:/Temp/tmp5o27ghcv/mnt/tg1"
+    ],
+    "skipped": false,
+    "capture": null,
+    "guard": null
+   },
+   {
+    "n": 3,
+    "origin": "core",
+    "title": {
+     "code": "step_df",
+     "params": {}
+    },
+    "why": {
+     "code": "why_df",
+     "params": {}
+    },
+    "argv": [
+     "df",
+     "--output=avail",
+     "-B1",
+     "C:/Temp/tmp5o27ghcv/mnt/tg1"
+    ],
+    "skipped": false,
+    "capture": null,
+    "guard": null
+   },
+   {
+    "n": 4,
+    "origin": "immich",
+    "title": {
+     "code": "step_immich_dumps",
+     "params": {}
+    },
+    "why": {
+     "code": "why_immich_dumps",
+     "params": {}
+    },
+    "argv": [
+     "rsync",
+     "-rt",
+     "--no-perms",
+     "--no-owner",
+     "--no-group",
+     "--modify-window=2",
+     "--info=progress2",
+     "--outbuf=L",
+     "--stats",
+     "--mkpath",
+     "/media/immich/backups/",
+     "C:/Temp/tmp5o27ghcv/mnt/tg1/immich-recent/backups/"
+    ],
+    "skipped": false,
+    "capture": null,
+    "guard": null
+   },
+   {
+    "n": 5,
+    "origin": "immich",
+    "title": {
+     "code": "step_immich_profile",
+     "params": {}
+    },
+    "why": {
+     "code": "why_immich_profile",
+     "params": {}
+    },
+    "argv": [
+     "rsync",
+     "-rt",
+     "--no-perms",
+     "--no-owner",
+     "--no-group",
+     "--modify-window=2",
+     "--info=progress2",
+     "--outbuf=L",
+     "--stats",
+     "--mkpath",
+     "--ignore-missing-args",
+     "/media/immich/profile/",
+     "C:/Temp/tmp5o27ghcv/mnt/tg1/immich-recent/profile/"
+    ],
+    "skipped": false,
+    "capture": null,
+    "guard": null
+   },
+   {
+    "n": 6,
+    "origin": "immich",
+    "title": {
+     "code": "step_immich_list",
+     "params": {
+      "cutoff": "2026-09-10 00:00:00 +0200"
+     }
+    },
+    "why": {
+     "code": "why_immich_list",
+     "params": {}
+    },
+    "argv": [
+     "find",
+     "/media/immich",
+     "(",
+     "-path",
+     "/media/immich/backups",
+     "-o",
+     "-path",
+     "/media/immich/profile",
+     "-o",
+     "-path",
+     "/media/immich/thumbs",
+     "-o",
+     "-path",
+     "/media/immich/encoded-video",
+     ")",
+     "-prune",
+     "-o",
+     "-type",
+     "f",
+     "-newermt",
+     "2026-09-10 00:00:00 +0200",
+     "-print0"
+    ],
+    "skipped": false,
+    "capture": {
+     "name": "recent",
+     "root": "/media/immich"
+    },
+    "guard": null
+   },
+   {
+    "n": 7,
+    "origin": "immich",
+    "title": {
+     "code": "step_immich_recent",
+     "params": {}
+    },
+    "why": {
+     "code": "why_immich_recent",
+     "params": {}
+    },
+    "argv": [
+     "rsync",
+     "-rt",
+     "--no-perms",
+     "--no-owner",
+     "--no-group",
+     "--modify-window=2",
+     "--info=progress2",
+     "--outbuf=L",
+     "--stats",
+     "--mkpath",
+     "--relative",
+     "--from0",
+     "--files-from",
+     "{file:recent}",
+     "/media/immich/",
+     "C:/Temp/tmp5o27ghcv/mnt/tg1/immich-recent/"
+    ],
+    "skipped": false,
+    "capture": null,
+    "guard": null
+   },
+   {
+    "n": 8,
+    "origin": "core",
+    "title": {
+     "code": "step_umount",
+     "params": {}
+    },
+    "why": {
+     "code": "why_umount",
+     "params": {}
+    },
+    "argv": [
+     "umount",
+     "C:/Temp/tmp5o27ghcv/mnt/tg1"
+    ],
+    "skipped": false,
+    "capture": null,
+    "guard": null
+   }
+  ],
   "programs": [
    "mount",
    "umount",
@@ -275,21 +520,17 @@
    "rsync",
    "find"
   ],
-  "error": {
-   "code": "type_not_installed",
-   "params": {
-    "type": "immich"
-   }
-  }
+  "error": null,
+  "notes": []
  },
- "runs/it5-20261110140900-ab0f": {
+ "runs/it5-20261110140900-a8d2": {
   "run": {
-   "id": "it5-20261110140900-ab0f",
+   "id": "it5-20261110140900-a8d2",
    "item_id": "it5",
    "trigger": "manual",
    "status": "success",
-   "started": "2026-11-10T14:09:00.437000+01:00",
-   "ended": "2026-11-10T14:09:00.453000+01:00",
+   "started": "2026-11-10T14:09:00.484000+01:00",
+   "ended": "2026-11-10T14:09:00.516000+01:00",
    "files": 1204,
    "bytes": 48962627174,
    "deleted": 0,
@@ -312,11 +553,13 @@
       "-t",
       "cifs",
       "-o",
-      "credentials=C:\\Temp\\tmpbnhudflx\\secrets\\tg3.cred,rw",
+      "credentials=C:\\Temp\\tmp5o27ghcv\\secrets\\tg3.cred,rw",
       "//nas.local/backup",
-      "C:/Temp/tmpbnhudflx/mnt/tg3"
+      "C:/Temp/tmp5o27ghcv/mnt/tg3"
      ],
      "skipped": false,
+     "capture": null,
+     "guard": null,
      "exit_code": 0,
      "duration_s": 0.0,
      "output": []
@@ -336,9 +579,11 @@
       "df",
       "--output=avail",
       "-B1",
-      "C:/Temp/tmpbnhudflx/mnt/tg3"
+      "C:/Temp/tmp5o27ghcv/mnt/tg3"
      ],
      "skipped": false,
+     "capture": null,
+     "guard": null,
      "exit_code": 0,
      "duration_s": 0.0,
      "output": [
@@ -368,9 +613,11 @@
       "--stats",
       "--mkpath",
       "/homeassistant/",
-      "C:/Temp/tmpbnhudflx/mnt/tg3/homeassistant/"
+      "C:/Temp/tmp5o27ghcv/mnt/tg3/homeassistant/"
      ],
      "skipped": false,
+     "capture": null,
+     "guard": null,
      "exit_code": 0,
      "duration_s": 0.0,
      "output": [
@@ -392,9 +639,11 @@
      },
      "argv": [
       "umount",
-      "C:/Temp/tmpbnhudflx/mnt/tg3"
+      "C:/Temp/tmp5o27ghcv/mnt/tg3"
      ],
      "skipped": false,
+     "capture": null,
+     "guard": null,
      "exit_code": 0,
      "duration_s": 0.0,
      "output": []
@@ -403,79 +652,84 @@
   },
   "log": [
    {
-    "t": "2026-11-10T14:09:00.437000+01:00",
+    "t": "2026-11-10T14:09:00.500000+01:00",
     "level": "INFO",
     "msg": "Run started \u00b7 manual \u00b7 ha-config"
    },
    {
-    "t": "2026-11-10T14:09:00.437000+01:00",
+    "t": "2026-11-10T14:09:00.500000+01:00",
     "level": "CMD",
-    "msg": "mount -t cifs -o credentials=C:\\Temp\\tmpbnhudflx\\secrets\\tg3.cred,rw //nas.local/backup C:/Temp/tmpbnhudflx/mnt/tg3"
+    "msg": "mount -t cifs -o credentials=C:\\Temp\\tmp5o27ghcv\\secrets\\tg3.cred,rw //nas.local/backup C:/Temp/tmp5o27ghcv/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:00.437000+01:00",
+    "t": "2026-11-10T14:09:00.500000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.500000+01:00",
     "level": "CMD",
-    "msg": "df --output=avail -B1 C:/Temp/tmpbnhudflx/mnt/tg3"
+    "msg": "df --output=avail -B1 C:/Temp/tmp5o27ghcv/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.500000+01:00",
     "level": "INFO",
     "msg": "Avail"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.500000+01:00",
     "level": "INFO",
     "msg": "442381631488"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.500000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.500000+01:00",
     "level": "CMD",
-    "msg": "rsync -rt --no-perms --no-owner --no-group --info=progress2 --outbuf=L --stats --mkpath /homeassistant/ C:/Temp/tmpbnhudflx/mnt/tg3/homeassistant/"
+    "msg": "rsync -rt --no-perms --no-owner --no-group --info=progress2 --outbuf=L --stats --mkpath /homeassistant/ C:/Temp/tmp5o27ghcv/mnt/tg3/homeassistant/"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.516000+01:00",
     "level": "INFO",
     "msg": "Number of regular files transferred: 1,204"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.516000+01:00",
     "level": "INFO",
     "msg": "Total transferred file size: 48,962,627,174 bytes"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.516000+01:00",
     "level": "INFO",
     "msg": "Number of deleted files: 0"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.516000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.516000+01:00",
     "level": "CMD",
-    "msg": "umount C:/Temp/tmpbnhudflx/mnt/tg3"
+    "msg": "umount C:/Temp/tmp5o27ghcv/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.516000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:00.453000+01:00",
+    "t": "2026-11-10T14:09:00.516000+01:00",
     "level": "INFO",
     "msg": "Result: success"
+   },
+   {
+    "t": "2026-11-10T14:09:00.531000+01:00",
+    "level": "INFO",
+    "msg": "Hook script.backup_ok called"
    }
   ]
  },
@@ -660,11 +914,13 @@
      "-t",
      "cifs",
      "-o",
-     "credentials=C:\\Temp\\tmpbnhudflx\\secrets\\tg3.cred,rw",
+     "credentials=C:\\Temp\\tmp5o27ghcv\\secrets\\tg3.cred,rw",
      "//nas.local/backup",
-     "C:/Temp/tmpbnhudflx/mnt/tg3"
+     "C:/Temp/tmp5o27ghcv/mnt/tg3"
     ],
-    "skipped": false
+    "skipped": false,
+    "capture": null,
+    "guard": null
    },
    {
     "n": 2,
@@ -681,9 +937,11 @@
      "df",
      "--output=avail",
      "-B1",
-     "C:/Temp/tmpbnhudflx/mnt/tg3"
+     "C:/Temp/tmp5o27ghcv/mnt/tg3"
     ],
-    "skipped": false
+    "skipped": false,
+    "capture": null,
+    "guard": null
    },
    {
     "n": 3,
@@ -707,9 +965,11 @@
      "--stats",
      "--mkpath",
      "/homeassistant/",
-     "C:/Temp/tmpbnhudflx/mnt/tg3/homeassistant/"
+     "C:/Temp/tmp5o27ghcv/mnt/tg3/homeassistant/"
     ],
-    "skipped": false
+    "skipped": false,
+    "capture": null,
+    "guard": null
    },
    {
     "n": 4,
@@ -724,9 +984,11 @@
     },
     "argv": [
      "umount",
-     "C:/Temp/tmpbnhudflx/mnt/tg3"
+     "C:/Temp/tmp5o27ghcv/mnt/tg3"
     ],
-    "skipped": false
+    "skipped": false,
+    "capture": null,
+    "guard": null
    }
   ],
   "programs": [
@@ -737,7 +999,8 @@
    "rsync",
    "find"
   ],
-  "error": null
+  "error": null,
+  "notes": []
  },
  "POST targets/test": {
   "ok": true,
@@ -745,14 +1008,14 @@
   "device": "/dev/sda2",
   "free_bytes": 442381631488
  },
- "_manual_run_id": "it5-20261110140900-ab0f",
+ "_manual_run_id": "it5-20261110140900-a8d2",
  "status": {
-  "now": "2026-11-10T14:09:06.328000+01:00",
+  "now": "2026-11-10T14:09:06.360000+01:00",
   "time_zone": "Europe/Brussels",
   "queue": [],
   "running": [
    {
-    "run_id": "it2-20261110140900-b741",
+    "run_id": "it2-20261110140900-8362",
     "percent": 5.0,
     "bytes_done": 2448131358,
     "bytes_total": 48962627160,
@@ -865,11 +1128,11 @@
    },
    "next_run": "2026-11-11T14:00:00+01:00",
    "last_run": {
-    "id": "it2-20261110140900-b741",
+    "id": "it2-20261110140900-8362",
     "item_id": "it2",
     "trigger": "scheduled",
     "status": "running",
-    "started": "2026-11-10T14:09:00.265000+01:00",
+    "started": "2026-11-10T14:09:00.328000+01:00",
     "ended": null,
     "files": null,
     "bytes": null,
@@ -959,7 +1222,7 @@
    "type": "immich",
    "source": "/media/immich",
    "target_id": "tg1",
-   "target_path": "immich",
+   "target_path": "immich-recent",
    "immich_mode": "recent",
    "window": 2,
    "window_unit": "months",
@@ -1058,11 +1321,11 @@
  "runs?limit=12": {
   "runs": [
    {
-    "id": "it2-20261110140900-b741",
+    "id": "it2-20261110140900-8362",
     "item_id": "it2",
     "trigger": "scheduled",
     "status": "running",
-    "started": "2026-11-10T14:09:00.265000+01:00",
+    "started": "2026-11-10T14:09:00.328000+01:00",
     "ended": null,
     "files": null,
     "bytes": null,
@@ -1277,13 +1540,13 @@
    "running": 1
   }
  },
- "runs/it2-20261110140900-b741": {
+ "runs/it2-20261110140900-8362": {
   "run": {
-   "id": "it2-20261110140900-b741",
+   "id": "it2-20261110140900-8362",
    "item_id": "it2",
    "trigger": "scheduled",
    "status": "running",
-   "started": "2026-11-10T14:09:00.265000+01:00",
+   "started": "2026-11-10T14:09:00.328000+01:00",
    "ended": null,
    "files": null,
    "bytes": null,
@@ -1307,11 +1570,13 @@
       "-t",
       "cifs",
       "-o",
-      "credentials=C:\\Temp\\tmpw9rp59l9\\secrets\\tg3.cred,rw",
+      "credentials=C:\\Temp\\tmpocnldpmf\\secrets\\tg3.cred,rw",
       "//nas.local/backup",
-      "C:/Temp/tmpw9rp59l9/mnt/tg3"
+      "C:/Temp/tmpocnldpmf/mnt/tg3"
      ],
      "skipped": false,
+     "capture": null,
+     "guard": null,
      "exit_code": 0,
      "duration_s": 0.0,
      "output": []
@@ -1331,9 +1596,11 @@
       "df",
       "--output=avail",
       "-B1",
-      "C:/Temp/tmpw9rp59l9/mnt/tg3"
+      "C:/Temp/tmpocnldpmf/mnt/tg3"
      ],
      "skipped": false,
+     "capture": null,
+     "guard": null,
      "exit_code": 0,
      "duration_s": 0.0,
      "output": [
@@ -1363,9 +1630,11 @@
       "--stats",
       "--mkpath",
       "/media/music/",
-      "C:/Temp/tmpw9rp59l9/mnt/tg3/music/"
+      "C:/Temp/tmpocnldpmf/mnt/tg3/music/"
      ],
      "skipped": false,
+     "capture": null,
+     "guard": null,
      "exit_code": null,
      "duration_s": null,
      "output": []
@@ -1383,9 +1652,11 @@
      },
      "argv": [
       "umount",
-      "C:/Temp/tmpw9rp59l9/mnt/tg3"
+      "C:/Temp/tmpocnldpmf/mnt/tg3"
      ],
      "skipped": false,
+     "capture": null,
+     "guard": null,
      "exit_code": null,
      "duration_s": null,
      "output": []
@@ -1394,46 +1665,46 @@
   },
   "log": [
    {
-    "t": "2026-11-10T14:09:00.265000+01:00",
+    "t": "2026-11-10T14:09:00.328000+01:00",
     "level": "INFO",
     "msg": "Run started \u00b7 scheduled \u00b7 music-to-nas"
    },
    {
-    "t": "2026-11-10T14:09:00.265000+01:00",
+    "t": "2026-11-10T14:09:00.328000+01:00",
     "level": "CMD",
-    "msg": "mount -t cifs -o credentials=C:\\Temp\\tmpw9rp59l9\\secrets\\tg3.cred,rw //nas.local/backup C:/Temp/tmpw9rp59l9/mnt/tg3"
+    "msg": "mount -t cifs -o credentials=C:\\Temp\\tmpocnldpmf\\secrets\\tg3.cred,rw //nas.local/backup C:/Temp/tmpocnldpmf/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:00.265000+01:00",
+    "t": "2026-11-10T14:09:00.328000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:00.265000+01:00",
+    "t": "2026-11-10T14:09:00.344000+01:00",
     "level": "CMD",
-    "msg": "df --output=avail -B1 C:/Temp/tmpw9rp59l9/mnt/tg3"
+    "msg": "df --output=avail -B1 C:/Temp/tmpocnldpmf/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:00.265000+01:00",
+    "t": "2026-11-10T14:09:00.344000+01:00",
     "level": "INFO",
     "msg": "Avail"
    },
    {
-    "t": "2026-11-10T14:09:00.265000+01:00",
+    "t": "2026-11-10T14:09:00.344000+01:00",
     "level": "INFO",
     "msg": "442381631488"
    },
    {
-    "t": "2026-11-10T14:09:00.265000+01:00",
+    "t": "2026-11-10T14:09:00.344000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:00.281000+01:00",
+    "t": "2026-11-10T14:09:00.344000+01:00",
     "level": "CMD",
-    "msg": "rsync -rt --no-perms --no-owner --no-group --info=progress2 --outbuf=L --stats --mkpath /media/music/ C:/Temp/tmpw9rp59l9/mnt/tg3/music/"
+    "msg": "rsync -rt --no-perms --no-owner --no-group --info=progress2 --outbuf=L --stats --mkpath /media/music/ C:/Temp/tmpocnldpmf/mnt/tg3/music/"
    }
   ]
  },
- "_running_run_id": "it2-20261110140900-b741"
+ "_running_run_id": "it2-20261110140900-8362"
 }

@@ -930,6 +930,139 @@
     }
    }
   },
+  "/api/v1/types/{type_id}/source": {
+   "get": {
+    "summary": "Type Source",
+    "operationId": "type_source_api_v1_types__type_id__source_get",
+    "parameters": [
+     {
+      "name": "type_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Type Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TypeSource"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/types/{type_id}/approve": {
+   "post": {
+    "summary": "Approve Type",
+    "operationId": "approve_type_api_v1_types__type_id__approve_post",
+    "parameters": [
+     {
+      "name": "type_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Type Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Approve"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/BackupType"
+         },
+         "title": "Response Approve Type Api V1 Types  Type Id  Approve Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Revoke Type",
+    "operationId": "revoke_type_api_v1_types__type_id__approve_delete",
+    "parameters": [
+     {
+      "name": "type_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Type Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/BackupType"
+         },
+         "title": "Response Revoke Type Api V1 Types  Type Id  Approve Delete"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/scripts": {
    "get": {
     "summary": "Scripts",
@@ -955,6 +1088,19 @@
  },
  "components": {
   "schemas": {
+   "Approve": {
+    "properties": {
+     "fingerprint": {
+      "type": "string",
+      "title": "Fingerprint"
+     }
+    },
+    "type": "object",
+    "required": [
+     "fingerprint"
+    ],
+    "title": "Approve"
+   },
    "Attention": {
     "properties": {
      "item_id": {
@@ -992,12 +1138,37 @@
       "title": "Version",
       "default": "1"
      },
+     "description": {
+      "type": "string",
+      "title": "Description",
+      "default": ""
+     },
      "builtin": {
       "type": "boolean",
       "title": "Builtin",
       "default": true
      },
+     "state": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "error",
+       "needs_approval"
+      ],
+      "title": "State",
+      "default": "ok"
+     },
      "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Message"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "fingerprint": {
       "anyOf": [
        {
         "type": "string"
@@ -1006,7 +1177,18 @@
         "type": "null"
        }
       ],
-      "title": "Error"
+      "title": "Fingerprint"
+     },
+     "approved": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approved"
      }
     },
     "type": "object",
@@ -1687,7 +1869,7 @@
      },
      "notes": {
       "items": {
-       "$ref": "#/components/schemas/Message"
+       "$ref": "#/components/schemas/Check"
       },
       "type": "array",
       "title": "Notes",
@@ -2818,6 +3000,27 @@
      "used_by"
     ],
     "title": "TargetView"
+   },
+   "TypeSource": {
+    "properties": {
+     "fingerprint": {
+      "type": "string",
+      "title": "Fingerprint"
+     },
+     "files": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Files"
+     }
+    },
+    "type": "object",
+    "required": [
+     "fingerprint",
+     "files"
+    ],
+    "title": "TypeSource"
    },
    "ValidationError": {
     "properties": {

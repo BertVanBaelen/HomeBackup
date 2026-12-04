@@ -25,6 +25,22 @@ test('renders the saved values', async () => {
   expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
 })
 
+test('a user type waits for approval: the code is shown first and approval sends its fingerprint', async () => {
+  const fp = 'a'.repeat(64)
+  const calls = mockApi({
+    types: [{ id: 'mine', name: 'Mine', version: '1', description: 'x', builtin: false, state: 'needs_approval', fingerprint: fp,
+      approved: false, error: { code: 'type_not_approved', params: { type: 'mine' } } }],
+    'types/mine/source': { fingerprint: fp, files: { 'type.json': '{"id":"mine"}', 'plan.py': 'def steps(ctx): return []' } },
+  })
+  page()
+  expect(await screen.findByText(/Needs your approval/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /approve/i })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Show code' }))
+  expect(await screen.findByLabelText('plan.py')).toHaveTextContent('def steps(ctx): return []')
+  expect(screen.getByRole('button', { name: /Hold to approve/ })).toBeInTheDocument()
+  expect(calls.filter((c) => c.call.includes('approve'))).toEqual([])
+})
+
 test('saves a changed value', async () => {
   const calls = mockApi()
   page()
