@@ -161,10 +161,16 @@ def _preflight(res) -> dict:
 def _guard(type_id: str, fn: Callable, norm: Callable, user: bool) -> Callable[[dict, dict], object]:
     """The choke point: the one wrapper every call into a type goes through (wrapped once, at load time)."""
 
+    hung = False  # a timed-out call keeps running in its thread; never start another until the types are reloaded
+
     def call(item: dict, ctx: dict):
+        nonlocal hung
+        if hung:
+            raise PlanError("type_timeout", type=type_id, seconds=int(TYPE_TIMEOUT))
         try:
             raw = _run_limited(fn, (item, ctx), TYPE_TIMEOUT) if user else fn(item, ctx)
         except _Timeout:
+            hung = True
             raise PlanError("type_timeout", type=type_id, seconds=int(TYPE_TIMEOUT)) from None
         except PlanError as e:
             if not user:

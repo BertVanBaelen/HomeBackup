@@ -151,6 +151,22 @@ def test_import_that_hangs_times_out(tmp_path, monkeypatch):
     assert load_approved(tmp_path)["mine"].meta.error.code == "type_timeout"
 
 
+def test_a_hung_call_is_not_repeated_until_reload(tmp_path, monkeypatch):
+    import time
+
+    import homebackup.typeload as tl
+    monkeypatch.setattr(tl, "TYPE_TIMEOUT", 0.2)
+    t = load_one(tmp_path, "import time\ndef steps(item, ctx):\n    time.sleep(3)\n    return []\n")
+    for _ in range(2):
+        with pytest.raises(PlanError) as e:
+            t.steps({"id": "a"}, {})
+        assert e.value.code == "type_timeout"
+    start = time.monotonic()
+    with pytest.raises(PlanError):
+        t.steps({"id": "a"}, {})
+    assert time.monotonic() - start < 0.1  # failed fast, no new thread
+
+
 # --- choke point ---------------------------------------------------------------------------------------------------------
 def load_one(tmp_path, plan):
     make(tmp_path, plan=plan)
