@@ -98,11 +98,11 @@ def build_api(store: Store) -> APIRouter:
     def plan_unsaved(item: Item, dry_run: bool = False) -> Plan:
         if item.target_id not in store.targets:
             raise HTTPException(422, "Unknown target")
-        return store.plan_for(item, dry_run)
+        return store.plan_for(item, dry_run, notes=True)
 
     @api.get("/items/{item_id}/plan")
     def plan(item_id: str, dry_run: bool = False) -> Plan:
-        return store.plan_for(item_or_404(item_id), dry_run)
+        return store.plan_for(item_or_404(item_id), dry_run, notes=True)
 
     @api.post("/items/{item_id}/run")
     def run_now(item_id: str, dry_run: bool = False) -> Status:
@@ -228,7 +228,7 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
             sched.cancel()
 
     # No /docs: Swagger UI loads from a CDN and the add-on makes no outside requests.
-    app = FastAPI(title="HomeBackup", version="0.4.0", openapi_url="/api/v1/openapi.json",
+    app = FastAPI(title="HomeBackup", version="0.5.0", openapi_url="/api/v1/openapi.json",
                   docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.store = store
     allowed = {INGRESS_PROXY, "127.0.0.1", "::1", *extra_clients}

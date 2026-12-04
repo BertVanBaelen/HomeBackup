@@ -69,6 +69,12 @@ class RunSummary(BaseModel):
     message: Message | None = None
 
 
+class Capture(BaseModel):
+    """A `find` step whose stdout becomes a validated file list for a later rsync `--files-from {file:name}`."""
+    name: str = Field(pattern=r"^\w+$")
+    root: str  # every listed path must be below it; must equal the item's source
+
+
 class Step(BaseModel):
     n: int
     origin: str  # "core" or the type id
@@ -76,6 +82,9 @@ class Step(BaseModel):
     why: Message | None = None
     argv: list[str] = []  # empty = no command (skipped step)
     skipped: bool = False
+    capture: Capture | None = None
+    # deleting steps: the type's preflight runs again right before them; these note codes also stop the run
+    guard: list[str] | None = None
 
 
 class StepResult(Step):
@@ -98,6 +107,7 @@ class Plan(BaseModel):
     steps: list[Step]
     programs: list[str]
     error: Message | None = None
+    notes: list[Message] = []  # type findings that do not block the plan (e.g. no database dump found)
 
 
 class Check(BaseModel):

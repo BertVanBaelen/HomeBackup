@@ -38,7 +38,7 @@ from .models import (
     TargetTest,
     TargetView,
 )
-from .plans import BUILTIN_TYPES, build_plan, load_types, mountpoint
+from .plans import BUILTIN_TYPES, build_plan, load_types, mountpoint, type_ctx
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
 
@@ -63,6 +63,7 @@ class Store:
                  clock: Callable[[], datetime] | None = None, time_zone: str | None = None,
                  scripts: Callable[[], list[str] | None] = ha.scripts, type_dirs: list[tuple[Path, bool]] | None = None,
                  call_script: Callable[[str, dict], str | None] = ha.call_script, scheduler: bool = True):
+        self.data_dir = data_dir
         self.cfg = ConfigFile(config_path, data_dir / "secrets")
         self.cfg.load()
         self.history = History(data_dir / "history.db", data_dir / "logs")
@@ -182,6 +183,7 @@ class Store:
 
     def check_item(self, item: Item) -> ItemCheck:
         checks: list[Check] = []
+        folders: list[Folder] = []
         valid = croniter.is_valid(item.schedule)
         if not valid:
             checks.append(Check(level="error", message=Message(code="cron_invalid")))
@@ -199,13 +201,43 @@ class Store:
                 same = other.target_id == item.target_id and other.target_path.strip("/") == item.target_path.strip("/")
                 if other.id != item.id and same:
                     checks.append(Check(level="warning", message=Message(code="overlap", params={"item": other.name})))
+            loaded = self.types.get(item.type)
+            if loaded is not None and loaded.steps is not None:
+                plan = self.plan_for(item)
+                if plan.error:
+                    checks.append(Check(level="error", message=plan.error))
+                if pre := self.preflight(item):
+                    checks += [Check(level="error", message=Message(**m)) for m in pre["errors"]]
+                    checks += [Check(level="warning", message=Message(**m)) for m in pre["notes"]]
+                if loaded.folders:
+                    ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
+                    folders = [Folder(**f) for f in loaded.folders(item.model_dump(), ctx)]
         return ItemCheck(checks=checks, schedule_valid=valid,
                          next_runs=self._next_runs(item.schedule, 5) if valid else [],
-                         folders=[Folder(path=item.source.rstrip("/") + "/", tag="full")])
+                         folders=folders or [Folder(path=item.source.rstrip("/") + "/", tag="full")])
 
-    def plan_for(self, item: Item, dry_run: bool = False) -> Plan:
+    def plan_for(self, item: Item, dry_run: bool = False, notes: bool = False) -> Plan:
         target = self.targets[item.target_id]
-        return build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)), dry_run)
+        plan = build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)), dry_run,
+                          self.type_ctx())
+        if notes and plan.error is None and (pre := self.preflight(item)):
+            plan.notes = [Message(**m) for m in pre["errors"] + pre["notes"]]
+        return plan
+
+    def type_ctx(self) -> dict:
+        """What types get beyond the plan basics: the store clock and read-only, source-mapped file access."""
+        return {"now": self.clock(), "list_dir": self.list_source, "first_file": self.first_source_file}
+
+    def preflight(self, item: Item) -> dict | None:
+        """The type's read-only source gate: {"errors": [...], "notes": [...]} as message dicts, or None."""
+        t = self.types.get(item.type)
+        if t is None or t.preflight is None:
+            return None
+        target = self.targets.get(item.target_id)
+        if target is None:
+            return None
+        ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
+        return t.preflight(item.model_dump(), ctx)
 
     # --- targets -------------------------------------------------------------------------------
     def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:
@@ -297,11 +329,8 @@ class Store:
         return build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)))
 
     # --- source browser ------------------------------------------------------------------------
-    def browse(self, path: str | None) -> Listing:
-        """Read-only listing for the folder picker, limited to the mapped source folders."""
-        if not path:
-            return Listing(path=None, parent=None, entries=[Entry(name=p.strip("/"), path=p, dir=True)
-                                                            for p, real in self.sources.items() if real.is_dir()])
+    def _resolve(self, path: str) -> Path:
+        """Maps a visible source path to the real one; refuses anything outside the mapped source folders."""
         root = next((r for r in self.sources if path == r or path.startswith(r + "/")), None)
         if root is None or ".." in path.split("/"):
             raise BadPath(path)
@@ -309,6 +338,42 @@ class Store:
         real = (base / path[len(root):].lstrip("/")).resolve()
         if real != base and base not in real.parents:  # a symlink pointing out of the source folder
             raise BadPath(path)
+        return real
+
+    def list_source(self, path: str) -> list[tuple[str, str]]:
+        """(name, kind) for the types, read-only; kind is dir, file or other. Raises OSError if it cannot be listed."""
+        try:
+            real = self._resolve(path)
+        except BadPath as e:
+            raise OSError(f"not a source path: {path}") from e
+        with os.scandir(real) as it:
+            return [(e.name, "dir" if e.is_dir(follow_symlinks=False)
+                     else "file" if e.is_file(follow_symlinks=False) else "other") for e in it]
+
+    def first_source_file(self, path: str, cap: int = 1000) -> bool:
+        """Is there a non-hidden regular file below path? Looks at no more than `cap` entries (then: no)."""
+        queue, seen = [self._resolve(path)], 0
+        while queue:
+            with os.scandir(queue.pop(0)) as it:
+                for e in it:
+                    seen += 1
+                    if seen > cap:
+                        return False
+                    if e.name.startswith("."):
+                        continue
+                    if e.is_file(follow_symlinks=False):
+                        return True
+                    if e.is_dir(follow_symlinks=False):
+                        queue.append(Path(e.path))
+        return False
+
+    def browse(self, path: str | None) -> Listing:
+        """Read-only listing for the folder picker, limited to the mapped source folders."""
+        if not path:
+            return Listing(path=None, parent=None, entries=[Entry(name=p.strip("/"), path=p, dir=True)
+                                                            for p, real in self.sources.items() if real.is_dir()])
+        root = next((r for r in self.sources if path == r or path.startswith(r + "/")), None)
+        real = self._resolve(path)
         if not real.is_dir():
             raise KeyError(path)
         entries = []

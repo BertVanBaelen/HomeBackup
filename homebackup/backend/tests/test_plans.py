@@ -43,7 +43,7 @@ def test_smb_uses_credentials_file_never_the_password():
 
 
 def test_unknown_type():
-    assert plan(ITEM.model_copy(update={"type": "immich"})).error.code == "type_not_installed"
+    assert plan(ITEM.model_copy(update={"type": "nope"})).error.code == "type_not_installed"
 
 
 def test_program_outside_allow_list_rejected(tmp_path):

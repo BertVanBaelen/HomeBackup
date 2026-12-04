@@ -1,6 +1,8 @@
 """Executes plans: one run at a time from a FIFO queue, always unmounting, with live rsync progress."""
 
 import asyncio
+import os
+import shutil
 import time
 import uuid
 from collections import deque
@@ -8,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import Message, Progress, RunDetail, StepResult
+from .plans import FILE_PLACEHOLDER
 from .system import parse_progress, parse_stats
 
 if TYPE_CHECKING:
@@ -18,6 +21,34 @@ WARNING_EXITS = {23, 24}  # rsync: partial transfer / files vanished while copyi
 
 class Conflict(Exception):
     pass
+
+
+class InvalidCapture(Exception):
+    pass
+
+
+def clean_list(raw: Path, out: Path, root: str) -> int:
+    """Streams a NUL-separated `find` list, keeps only paths below `root` (made relative) and returns how many.
+    A path outside the root, empty, absolute or containing `..` is refused: the list is never trusted."""
+    prefix = os.fsencode(root.rstrip("/") + "/")
+    count, tail = 0, b""
+
+    def check(entry: bytes, dst) -> int:
+        if not entry.startswith(prefix):
+            raise InvalidCapture(os.fsdecode(entry))
+        rel = entry[len(prefix):]
+        if not rel or rel.startswith(b"/") or b".." in rel.split(b"/"):
+            raise InvalidCapture(os.fsdecode(entry))
+        dst.write(rel + b"\0")
+        return 1
+
+    with open(raw, "rb") as src, open(out, "wb") as dst:
+        while chunk := src.read(1 << 20):
+            *entries, tail = (tail + chunk).split(b"\0")
+            count += sum(check(e, dst) for e in entries)
+        if tail:
+            count += check(tail, dst)
+    return count
 
 
 class Runner:
@@ -77,21 +108,35 @@ class Runner:
         log("INFO", f"Run started · {trigger} · {item.name}")
 
         failure: Message | None = plan.error
+        notes: list[Message] = []  # type findings that cap the result at Warning
+        if not failure:
+            failure, notes = await self._gate(item, trigger, log)
         warn_exit = 0
         vanished = 0
         mounted = False
         device = None
+        lists: dict[str, str] = {}  # captured find lists: name -> cleaned file
+        tmp = Path(s.data_dir) / "tmp" / run.id
         body, umount = (run.steps[:-1], run.steps[-1]) if run.steps else ([], None)
         self._cancellable = True
         st = None
         try:
-            for st in body:
+            for st, planned in zip(body, plan.steps):
                 if failure or st.skipped:
                     continue
-                argv = [device if a == "{device}" else a for a in st.argv]
+                if planned.guard is not None:  # a deleting step: look at the source again right before it
+                    failure, _ = await self._gate(item, trigger, log, fatal=planned.guard)
+                    if failure:
+                        continue
+                shown = [device if a == "{device}" else a for a in st.argv]
+                argv = [lists.get(m[1], a) if (m := FILE_PLACEHOLDER.match(a)) else a for a in shown]
                 if argv[0] == "mount":
                     Path(argv[-1]).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point
-                code, lines = await self._step(run, st, argv, log)
+                raw = None
+                if planned.capture:
+                    tmp.mkdir(parents=True, exist_ok=True)
+                    raw = str(tmp / f"{planned.capture.name}.raw")
+                code, lines = await self._step(run, st, argv, log, raw, shown)
                 prog = argv[0]
                 if prog == "blkid":
                     if code != 0 or not lines:
@@ -103,6 +148,22 @@ class Runner:
                         failure = Message(code="mount_failed", params={"target": target.name, "exit_code": code})
                     else:
                         mounted = True
+                elif prog == "find":
+                    if code == 1:  # something vanished or was unreadable while listing: copy what was found
+                        notes.append(Message(code="list_partial", params={"exit_code": code}))
+                    elif code != 0:
+                        failure = Message(code="list_failed", params={"exit_code": code})
+                    if not failure and planned.capture and raw:
+                        try:
+                            out = str(tmp / f"{planned.capture.name}.list")
+                            n = await asyncio.to_thread(clean_list, Path(raw), Path(out), planned.capture.root)
+                            lists[planned.capture.name] = out
+                            st.output = [f"{n} files selected"]
+                            log("INFO", f"{n} files selected")
+                            self.s.history.save(run)
+                        except InvalidCapture as e:
+                            failure = Message(code="capture_invalid_path", params={"path": str(e)})
+                            log("ERROR", f"Refused path from find: {e}")
                 elif prog == "df":
                     free = int(lines[-1]) if code == 0 and lines and lines[-1].strip().isdigit() else None
                     s.last_free[target.id] = free
@@ -131,6 +192,7 @@ class Runner:
             log("ERROR", f"{type(e).__name__}: {e}")
         finally:
             self._cancellable = False
+            shutil.rmtree(tmp, ignore_errors=True)
             if umount and mounted:
                 code, _ = await self._step(run, umount, umount.argv, log)
                 if code != 0 and not failure:
@@ -139,13 +201,16 @@ class Runner:
         run.ended = s.clock()
         if failure:
             run.status, run.message = "failure", failure
-        elif warn_exit:
+        elif warn_exit or notes:
             run.status = "warning"
-            run.message = Message(code="rsync_vanished" if warn_exit == 24 else "rsync_partial",
-                                  params={"exit_code": warn_exit, "files": vanished})
+            if warn_exit:
+                run.message = Message(code="rsync_vanished" if warn_exit == 24 else "rsync_partial",
+                                      params={"exit_code": warn_exit, "files": vanished})
+            else:
+                run.message = notes[0]
         else:
             run.status = "success"
-        log("ERROR" if failure else "WARN" if warn_exit else "INFO",
+        log("ERROR" if failure else "WARN" if warn_exit or notes else "INFO",
             f"Result: {run.status}" + (f" · {failure.code}" if failure else ""))
         s.history.save(run)
         s.history.prune(s.settings.keep_runs, s.settings.keep_days, s.clock())
@@ -170,7 +235,29 @@ class Runner:
         else:
             log(run.id, "INFO", f"Hook {script} called", self.s.clock())
 
-    async def _step(self, run: RunDetail, st: StepResult, argv: list[str], log) -> tuple[int, list[str]]:
+    async def _gate(self, item, trigger: str, log, fatal: list[str] | None = None):
+        """The type's source check (read-only, before anything is mounted). Returns (failure, notes).
+        Errors always fail the run; with `fatal`, a note whose code is listed fails it too."""
+        s = self.s
+        try:
+            pre = await asyncio.to_thread(s.preflight, item)
+        except Exception as e:  # noqa: BLE001 - an unreadable source must stop the run, not crash it
+            log("ERROR", f"Source check failed: {type(e).__name__}: {e}")
+            return Message(code="immich_source_unreadable", params={"path": item.source}), []
+        if not pre:
+            return None, []
+        msgs = [Message(**m) for m in pre["errors"]]
+        notes = [Message(**m) for m in pre["notes"]]
+        for m in notes:
+            log("WARN", f"Source check: {m.code}")
+        if msgs:
+            return msgs[0], []
+        if fatal is not None and (bad := next((m for m in notes if m.code in fatal), None)):
+            return bad, []
+        return None, notes
+
+    async def _step(self, run: RunDetail, st: StepResult, argv: list[str], log, stdout_to: str | None = None,
+                    shown: list[str] | None = None) -> tuple[int, list[str]]:
         lines: list[str] = []
 
         def on_line(line: str):
@@ -185,10 +272,10 @@ class Runner:
                 level = "WARN" if ("vanished" in part or "warning" in part.lower()) else "INFO"
                 log(level, part)
 
-        log("CMD", " ".join(argv))
+        log("CMD", " ".join(shown or argv))
         t0 = time.monotonic()
         try:
-            code = await self.s.exec(argv, on_line)
+            code = await (self.s.exec(argv, on_line, stdout_to=stdout_to) if stdout_to else self.s.exec(argv, on_line))
         finally:
             st.duration_s = round(time.monotonic() - t0, 1)
             st.output = lines[-20:]

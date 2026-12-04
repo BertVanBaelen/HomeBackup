@@ -78,7 +78,7 @@ def test_plan_for_saved_and_unsaved(client):
     assert [s["origin"] for s in plan["steps"]] == ["core", "core", "rsync", "core"]
     assert plan["programs"] == ["mount", "umount", "blkid", "df", "rsync", "find"]
     immich = client.get("/api/v1/items/it4/plan").json()
-    assert immich["error"]["code"] == "type_not_installed"  # the Immich type arrives in 0.5
+    assert immich["error"] is None and [s["origin"] for s in immich["steps"]].count("immich") == 4
     unsaved = client.post("/api/v1/plans", params={"dry_run": True}, json={
         "name": "x", "source": "/share", "target_id": "tg1", "target_path": "x", "schedule": "0 1 * * *"}).json()
     assert unsaved["steps"][0]["argv"] == ["blkid", "-U", "3E4F-91AB"] and "--dry-run" in unsaved["steps"][3]["argv"]
@@ -111,7 +111,7 @@ def test_settings_config_types_scripts(client):
     assert client.put("/api/v1/settings", json={**s, "keep_runs": 0}).status_code == 422
     cfg = client.get("/api/v1/config").json()
     assert cfg["valid"] and cfg["items"] == 5 and cfg["targets"] == 3
-    assert [t["id"] for t in client.post("/api/v1/types/refresh").json()] == ["rsync"]
+    assert [t["id"] for t in client.post("/api/v1/types/refresh").json()] == ["immich", "rsync"]
     assert "script.backup_ok" in client.get("/api/v1/scripts").json()
 
 
