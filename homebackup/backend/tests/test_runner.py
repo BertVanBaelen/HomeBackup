@@ -93,3 +93,18 @@ def test_a_command_that_cannot_start_fails_the_run_instead_of_hanging(store):
 
 def test_runs_started_in_the_same_second_get_their_own_id(store):
     assert run(store, HA_CONFIG).id != run(store, HA_CONFIG, "dry_run").id
+
+
+def test_user_type_failures_fail_the_run_with_a_generic_code(store, tmp_path):
+    from helpers import load_approved
+    d = tmp_path / "ut" / "mine"
+    d.mkdir(parents=True)
+    (d / "type.json").write_text('{"id": "mine", "name": "Mine"}')
+    (d / "plan.py").write_text(
+        "def steps(item, ctx):\n    return [{'title': 'copy', 'argv': ['rsync', '-a', item['source'] + '/', ctx['dst']]}]\n"
+        "def preflight(item, ctx):\n    raise OSError('cannot read')\n")
+    store.types = {**store.types, **load_approved(tmp_path / "ut")}
+    store.cfg.config.items[4] = store.items["it5"].model_copy(update={"type": "mine"})
+    r = run(store, HA_CONFIG)
+    assert r.status == "failure" and r.message.code == "type_failed"
+    assert not any(c[0] == "rsync" for c in store.exec.calls)

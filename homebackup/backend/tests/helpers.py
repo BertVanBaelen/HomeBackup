@@ -9,7 +9,5 @@ def load_approved(*dirs: Path, builtin: bool = False):
     for d in dirs:
         for f in d.iterdir():
             if f.is_dir():
-                import json
-                tid = json.loads((f / "type.json").read_text()).get("id")
-                approved[tid] = fingerprint(read_files(f))
+                approved[f.name] = fingerprint(read_files(f))
     return load_types([(d, builtin) for d in dirs], approved)

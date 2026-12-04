@@ -1,5 +1,6 @@
 """The one façade the API talks to: config file, run history, runner, backup types and the host."""
 
+import logging
 import os
 import tempfile
 import time
@@ -59,6 +60,21 @@ class BadPath(Exception):
 BROWSE_LIMIT = 500
 
 
+def _prepare_types_dir(folder: Path):
+    """The folder users drop types into: created with a pointer to the authoring guide (rewritten at every start)."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        doc = Path(os.environ.get("HOMEBACKUP_AUTHORING_DOC") or Path(__file__).parents[2] / "TYPES_AUTHORING.md")
+        (folder / "README.txt").write_text(
+            "Your own backup types go here: one folder per type with type.json and plan.py.\n"
+            "A type only runs after you approve its exact code in HomeBackup > Settings > Backup types.\n"
+            "See TYPES_AUTHORING.md in this folder.\n", encoding="utf-8")
+        if doc.is_file():
+            (folder / "TYPES_AUTHORING.md").write_bytes(doc.read_bytes())
+    except OSError:
+        logging.getLogger("homebackup.types").warning("cannot prepare %s", folder)
+
+
 class Store:
     def __init__(self, data_dir: Path, config_path: Path, mount_root: Path, exec: Exec,
                  port_check: Callable[[str, int], Awaitable[bool]] = port_open,
@@ -88,8 +104,11 @@ class Store:
         if os.environ.get("HOMEBACKUP_DEMO"):
             return cls.demo(Path(os.environ.get("HOMEBACKUP_DATA") or tempfile.mkdtemp(prefix="homebackup-demo-")))
         data = Path(os.environ.get("HOMEBACKUP_DATA", "/data"))
-        return cls(data, Path(os.environ.get("HOMEBACKUP_CONFIG", "/config/homebackup.yaml")),
-                   Path(os.environ.get("HOMEBACKUP_MOUNT_ROOT", "/mnt/hb")), real_exec)
+        config = Path(os.environ.get("HOMEBACKUP_CONFIG", "/config/homebackup.yaml"))
+        user_types = Path(os.environ.get("HOMEBACKUP_TYPES") or config.parent / "types")
+        _prepare_types_dir(user_types)
+        return cls(data, config, Path(os.environ.get("HOMEBACKUP_MOUNT_ROOT", "/mnt/hb")), real_exec,
+                   type_dirs=[(BUILTIN_TYPES, True), (user_types, False)])
 
     @classmethod
     def demo(cls, data: Path, rsync_seconds: float = 600, start_running: bool = True) -> "Store":

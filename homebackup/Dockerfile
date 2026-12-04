@@ -19,6 +19,7 @@ COPY backend/pyproject.toml ./
 COPY backend/homebackup ./homebackup
 RUN pip install --no-cache-dir .
 COPY --from=ui /ui/dist ./static
-ENV HOMEBACKUP_STATIC=/app/static
+COPY TYPES_AUTHORING.md ./TYPES_AUTHORING.md
+ENV HOMEBACKUP_STATIC=/app/static HOMEBACKUP_AUTHORING_DOC=/app/TYPES_AUTHORING.md
 # with-contenv: s6-overlay hands the container env (SUPERVISOR_TOKEN, HOMEBACKUP_STATIC) to the process
 CMD ["/usr/bin/with-contenv", "python3", "-m", "uvicorn", "homebackup.main:app_factory", "--factory", "--host", "0.0.0.0", "--port", "8099"]
