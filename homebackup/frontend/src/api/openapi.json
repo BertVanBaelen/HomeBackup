@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "HomeBackup",
-  "version": "0.3.0"
+  "version": "0.5.0"
  },
  "paths": {
   "/api/v1/status": {
@@ -1016,6 +1016,26 @@
     ],
     "title": "BackupType"
    },
+   "Capture": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "pattern": "^\\w+$",
+      "title": "Name"
+     },
+     "root": {
+      "type": "string",
+      "title": "Root"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "root"
+    ],
+    "title": "Capture",
+    "description": "A `find` step whose stdout becomes a validated file list for a later rsync `--files-from {file:name}`."
+   },
    "Check": {
     "properties": {
      "level": {
@@ -1664,6 +1684,14 @@
         "type": "null"
        }
       ]
+     },
+     "notes": {
+      "items": {
+       "$ref": "#/components/schemas/Message"
+      },
+      "type": "array",
+      "title": "Notes",
+      "default": []
      }
     },
     "type": "object",
@@ -2150,6 +2178,30 @@
       "type": "boolean",
       "title": "Skipped",
       "default": false
+     },
+     "capture": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Capture"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "guard": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Guard"
      }
     },
     "type": "object",
@@ -2195,6 +2247,30 @@
       "type": "boolean",
       "title": "Skipped",
       "default": false
+     },
+     "capture": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Capture"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "guard": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Guard"
      },
      "exit_code": {
       "anyOf": [

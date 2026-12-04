@@ -26,10 +26,13 @@
       "full": "Volledig",
       "full_desc": "De hele bibliotheek"
     },
-    "mode_hint": "Databasedumps, profiel en uploads worden altijd volledig gekopieerd. Alleen de bibliotheek wordt beperkt tot de periode.",
+    "mode_hint": "Databasedumps en profielfoto's worden altijd volledig gekopieerd. Al de rest is beperkt tot de periode, op basis van de wijzigingsdatum van een bestand.",
     "window": "Periode bibliotheek",
     "window_unit": "Eenheid",
-    "unit": { "months": "maanden", "days": "dagen" },
+    "unit": {
+      "months": "maanden",
+      "days": "dagen"
+    },
     "back_from_today": "terug vanaf vandaag",
     "thumbs": "Ook miniaturen en gecodeerde video kopiëren",
     "thumbs_hint": "Immich kan die opnieuw aanmaken, daarom staat dit standaard uit.",
@@ -51,9 +54,17 @@
     "default": "Standaard · {{script}}",
     "none": "Geen",
     "check": "Controle voor het opslaan",
-    "level": { "ok": "OK", "warning": "Waarschuwing", "error": "Fout" },
+    "level": {
+      "ok": "OK",
+      "warning": "Waarschuwing",
+      "error": "Fout"
+    },
     "folders": "Mappen die gesynchroniseerd worden",
-    "tag": { "full": "volledig", "window": "periode", "skipped": "overgeslagen" },
+    "tag": {
+      "full": "volledig",
+      "window": "periode",
+      "skipped": "overgeslagen"
+    },
     "folders_note": "Latere runs raken alleen deze mappen aan. De eerste run kopieert alles.",
     "preview": "Plan bekijken",
     "dry_run": "Proefrun",
@@ -63,6 +74,8 @@
     "deleted": "Verwijderd",
     "cancel": "Annuleren",
     "save": "Opslaan",
-    "save_failed": "Opslaan mislukt: {{error}}"
+    "save_failed": "Opslaan mislukt: {{error}}",
+    "source_hint_immich": "Wordt alleen-lezen geopend. HomeBackup schrijft nooit naar een bron. Kies voor Immich de mediamap (UPLOAD_LOCATION).",
+    "delete_full_only": "Verwijderen op het doel kan alleen in de modus Volledig."
   }
 }

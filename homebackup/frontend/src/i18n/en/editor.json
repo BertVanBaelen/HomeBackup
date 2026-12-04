@@ -26,10 +26,13 @@
       "full": "Full",
       "full_desc": "The whole library"
     },
-    "mode_hint": "Database dumps, profile and uploads are always copied in full. Only the library is limited to the window.",
+    "mode_hint": "Database dumps and profile pictures are always copied in full. Everything else is limited to the window, by the date a file was last changed.",
     "window": "Library window",
     "window_unit": "Window unit",
-    "unit": { "months": "months", "days": "days" },
+    "unit": {
+      "months": "months",
+      "days": "days"
+    },
     "back_from_today": "back from today",
     "thumbs": "Also copy thumbnails and encoded video",
     "thumbs_hint": "Immich can rebuild these, so they are off by default.",
@@ -51,9 +54,17 @@
     "default": "Default · {{script}}",
     "none": "None",
     "check": "Check before saving",
-    "level": { "ok": "OK", "warning": "Warning", "error": "Error" },
+    "level": {
+      "ok": "OK",
+      "warning": "Warning",
+      "error": "Error"
+    },
     "folders": "Folders that will sync",
-    "tag": { "full": "full", "window": "window", "skipped": "skipped" },
+    "tag": {
+      "full": "full",
+      "window": "window",
+      "skipped": "skipped"
+    },
     "folders_note": "Later runs only touch these folders. The first run copies everything.",
     "preview": "Preview plan",
     "dry_run": "Dry run",
@@ -63,6 +74,8 @@
     "deleted": "Deleted",
     "cancel": "Cancel",
     "save": "Save",
-    "save_failed": "Could not save: {{error}}"
+    "save_failed": "Could not save: {{error}}",
+    "source_hint_immich": "Opened read-only. HomeBackup never writes to a source. For Immich, pick the media folder (UPLOAD_LOCATION).",
+    "delete_full_only": "Deleting on the target is only available in Full mode."
   }
 }

@@ -134,3 +134,14 @@ test('a new item starts with the defaults and has no delete, preview or dry run'
   await screen.findByText('navigated away')
   expect(writes(calls).map((c) => c.call)).toEqual(['POST items'])
 })
+
+test('Immich: the hint is accurate and deleting is only offered in Full mode', async () => {
+  mockApi({ types: [{ id: 'immich', name: 'Immich', version: '1', builtin: true, error: null }] })
+  renderPage(<ItemEditor />, { path: '/items/:id', url: '/items/it4' })
+  expect(await screen.findByText(/always copied in full\. Everything else is limited to the window/)).toBeInTheDocument()
+  expect(screen.getByText(/UPLOAD_LOCATION/)).toBeInTheDocument()
+  expect(screen.getByRole('switch', { name: /Delete files on the target/ })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: /Full/ }))
+  expect(screen.queryByRole('switch', { name: /Delete files on the target/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /turn on/i })).toBeInTheDocument()
+})

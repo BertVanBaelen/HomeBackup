@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+- **Immich preset.** Pick Immich's media folder (`UPLOAD_LOCATION`) as the source. HomeBackup first copies every database dump Immich keeps in `backups/` (it makes no dump of its own and needs no Immich credentials), then the media. **Full** copies everything except `thumbs/` and `encoded-video/` (switch *Include thumbnails* on to copy those too). **Recent** copies the dumps and profile pictures in full and only files changed within the window (days or calendar months, by the file's modification time) from the other media folders.
+- **Safety.** The source is checked before the drive is mounted. Deleting on the target needs proof that the source really holds photos, and is not offered in Recent mode. With no dump found, the run ends as a Warning, never Success. The check is repeated right before a deleting step.
+- Recent mode lists files with a read-only `find` whose list is validated before `rsync` uses it. Plans can now include `find` steps (restricted to the source, no `-exec`/`-delete`).
+- Plan preview and the item check show these findings.
+
 ## 0.4.0
 - **Schedules.** Items run on their cron schedule in the Home Assistant time zone. HomeBackup checks at start-up and every minute, and catches up a missed schedule once. A new item waits for its next scheduled time. A scheduled run whose drive or share is not available waits instead of failing.
 - **Queue.** One run at a time in a FIFO queue (the Dashboard shows each item's place). An item that is already queued or running is refused a second request.

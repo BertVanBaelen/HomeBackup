@@ -401,6 +401,16 @@ export interface components {
             /** Error */
             error?: string | null;
         };
+        /**
+         * Capture
+         * @description A `find` step whose stdout becomes a validated file list for a later rsync `--files-from {file:name}`.
+         */
+        Capture: {
+            /** Name */
+            name: string;
+            /** Root */
+            root: string;
+        };
         /** Check */
         Check: {
             /**
@@ -630,6 +640,11 @@ export interface components {
             /** Programs */
             programs: string[];
             error?: components["schemas"]["Message"] | null;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: components["schemas"]["Message"][];
         };
         /** Progress */
         Progress: {
@@ -809,6 +824,9 @@ export interface components {
              * @default false
              */
             skipped: boolean;
+            capture?: components["schemas"]["Capture"] | null;
+            /** Guard */
+            guard?: string[] | null;
         };
         /** StepResult */
         StepResult: {
@@ -828,6 +846,9 @@ export interface components {
              * @default false
              */
             skipped: boolean;
+            capture?: components["schemas"]["Capture"] | null;
+            /** Guard */
+            guard?: string[] | null;
             /** Exit Code */
             exit_code?: number | null;
             /** Duration S */
