@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import shutil
 import time
 import uuid
@@ -13,6 +14,9 @@ from .models import Message, Progress, RunDetail, StepResult
 from .overlap import overlaps
 from .plans import FILE_PLACEHOLDER, PlanError
 from .system import parse_progress, parse_stats
+
+# a password typed into a target's mount options (the Password field is the place for it) never reaches a log
+SECRET_OPTION = re.compile(r"(?i)\b(pass(?:word)?)=[^,\s]*")
 
 if TYPE_CHECKING:
     from .store import Store
@@ -220,7 +224,7 @@ class Runner:
         log("ERROR" if failure else "WARN" if warn_exit or notes else "INFO",
             f"Result: {run.status}" + (f" · {failure.code}" if failure else ""))
         s.history.save(run)
-        s.history.prune(s.settings.keep_runs, s.settings.keep_days, s.clock())
+        s.history.prune(s.settings.keep_runs, s.settings.keep_days, s.clock(), s.items)
         self.current = self.progress = None
         s.publisher.refresh()  # never waits for Home Assistant
         await self._hook(run, item.name, s.hook_for(item, run.status))
@@ -293,7 +297,7 @@ class Runner:
                 level = "WARN" if ("vanished" in part or "warning" in part.lower()) else "INFO"
                 log(level, part)
 
-        log("CMD", " ".join(shown or argv))
+        log("CMD", SECRET_OPTION.sub(r"\1=***", " ".join(shown or argv)))
         t0 = time.monotonic()
         try:
             code = await (self.s.exec(argv, on_line, stdout_to=stdout_to) if stdout_to else self.s.exec(argv, on_line))

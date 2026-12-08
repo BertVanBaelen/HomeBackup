@@ -7,7 +7,7 @@ Local environment below: Windows 11, Git Bash, Python 3.14.5 venv (CI uses 3.12)
 | Date | Check | Environment | Result |
 |---|---|---|---|
 | 2026-12-08 | `ruff check` in `homebackup/backend` | local | Passed |
-| 2026-12-08 | `pytest` in `homebackup/backend` | local, Windows, Python 3.14 | 232 passed, 4 skipped (the POSIX file-mode and symlink tests skip on Windows; Linux CI is the check for them) |
+| 2026-12-08 | `pytest` in `homebackup/backend` | local, Windows, Python 3.14 | 236 passed, 4 skipped (the POSIX file-mode and symlink tests skip on Windows; Linux CI is the check for them) |
 | 2026-12-08 | `npm run lint` in `homebackup/frontend` | local | Exit 0, 6 warnings (`only-export-components`, `refs`), no errors |
 | 2026-12-08 | `npm test` in `homebackup/frontend` | local | 81 of 81 passed (16 files); `tsc -b` clean |
 | 2026-12-08 | `npm run build` in `homebackup/frontend` | local | Built; the usual chunk size warning (one 1.0 MB chunk) |
@@ -29,3 +29,4 @@ Local environment below: Windows 11, Git Bash, Python 3.14.5 venv (CI uses 3.12)
 
 - The API only answers Home Assistant's Ingress proxy (172.30.32.2) and localhost (`ingress_only` in `main.py`), so a request from the runner to a published port would get 403. The image job asks from inside the container (`docker exec`, 127.0.0.1) and starts it with `HOMEBACKUP_DEMO=1` so it needs no `/data`, `/config` or mounts. It proves the image builds, the dependencies import, the UI is in the image and uvicorn serves it; it does not prove mounting or Supervisor behaviour.
 - `gen_api.py` keeps the committed `info.version`, so a release does not make the stale-files check fail. When the version has one source (task 3.3) the copy can go.
+- Found in the independent review of the 0.6.0 branch and left open on purpose (each is small and none loses data): (1) a Test target and a scheduled run of the same target that start within the same moment can both mount it; the runner does not know a probe is in progress. (2) An older HomeBackup that opens a history database stamped by a newer one still writes to it (it only prunes and marks interrupted runs; the config guard keeps it from running). (3) Sensors of an item deleted just before the add-on restarts stay in Home Assistant until Home Assistant restarts, because the list of published entities is in memory. (4) `DELETE /core/api/states/<id>` is routed by the Supervisor's current source (read on 2026-12-08), but only spike 4.1 shows it works on a real Home Assistant. (5) The `api-types` job runs `openapi-typescript@7` unpinned: pin the exact version after its first CI run.

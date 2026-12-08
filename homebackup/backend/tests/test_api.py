@@ -254,3 +254,9 @@ def test_target_test_is_refused_while_a_run_uses_or_queued_that_target(client, s
     assert client.post("/api/v1/targets/test", json=USB).status_code == 409
     store.runner.current_item = None
     assert client.post("/api/v1/targets/test", json={**USB, "id": "", "name": "new"}).status_code == 200
+
+
+def test_target_test_answers_a_refused_flag_instead_of_failing(client):
+    r = client.post("/api/v1/targets/test", json={**USB, "rsync_flags": "-rt --copy-links"})
+    assert r.status_code == 200 and r.json()["ok"] is False
+    assert r.json()["problem"]["code"] == "target_flags_not_allowed"

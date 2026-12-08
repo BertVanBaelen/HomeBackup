@@ -223,3 +223,27 @@ def test_the_documented_entity_ids_match_the_code():
         for eid in entity_ids(item_id):
             assert eid in text, eid
     assert entities.SUFFIXES == ("last_result", "last_success", "next_run")
+
+
+def test_a_refused_entity_never_hides_a_later_outage_and_a_bad_proxy_answer_is_not_unhandled(store, caplog):
+    from http.client import BadStatusLine
+    bad, mode = entity_ids("it5")[0], ["refused"]
+
+    def send(eid, body):
+        if mode[0] == "refused" and eid == bad:
+            raise urllib.error.HTTPError("u", 405, "no", None, None)
+        if mode[0] == "down":
+            raise OSError("connection refused")
+        if mode[0] == "garbled":
+            raise BadStatusLine("garbled")
+
+    async def go():
+        pub = store.publisher = Publisher(store, send)
+        for mode[0] in ("refused", "down", "garbled", "ok"):
+            pub.refresh()
+            await pub.task  # a pass that raised would raise here
+
+    with caplog.at_level(logging.WARNING, logger="homebackup"):
+        asyncio.run(go())
+    texts = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(texts) == 2 and "HTTP 405" in texts[0] and "connection refused" in texts[1]

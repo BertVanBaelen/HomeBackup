@@ -32,7 +32,7 @@ Back up Home Assistant, Immich and media folders to USB drives and network share
 
 ## Run history and logs
 
-- **Retention.** After every run HomeBackup keeps, per item, the newest **30 runs** (*Keep runs*, dry runs included) and removes runs older than **90 days** (*Keep days*); whichever limit is reached first removes a run, together with its run log. Two runs per item are always kept, whatever the limits say: its newest real run (not a dry run) and its newest good run (success or warning), so the Home Assistant entities and **Needs attention** never lose them. A run that is still running is never removed. Both limits are in Settings.
+- **Retention.** After every run HomeBackup keeps, per item, the newest **30 runs** (*Keep runs*, dry runs included) and removes runs older than **90 days** (*Keep days*); whichever limit is reached first removes a run, together with its run log. Two runs of every item that still exists are always kept, whatever the limits say (a deleted item's runs age out like the rest): its newest real run (not a dry run) and its newest good run (success or warning), so the Home Assistant entities and **Needs attention** never lose them. A run that is still running is never removed. Both limits are in Settings.
 - **Log level.** *Log level* in Settings (info, warning or debug) sets what HomeBackup writes to the add-on's log (Settings › Add-ons › HomeBackup › Log). It applies as soon as you save, without a restart. At debug every run's log lines are written there too. The run log in Run details is always complete, at every level. No level writes a share password or the Supervisor token.
 
 ## Home Assistant entities

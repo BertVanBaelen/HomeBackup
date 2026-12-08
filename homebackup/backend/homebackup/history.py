@@ -1,8 +1,10 @@
 """Run history in SQLite (one row per run, details as JSON) and one log file per run."""
 
+import json
 import logging
 import sqlite3
 import threading
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -97,21 +99,22 @@ class History:
         return out
 
     # --- retention -----------------------------------------------------------------------
-    def prune(self, keep_runs: int, keep_days: int, now: datetime) -> list[str]:
-        """Removes runs past either limit, except per item the newest real and the newest good run (what Home
-        Assistant and Needs attention show) and a run that is still running."""
+    def prune(self, keep_runs: int, keep_days: int, now: datetime, live: Iterable[str]) -> list[str]:
+        """Removes runs past either limit, except a run that is still running and, for each item in `live`, its
+        newest real and newest good run (what Home Assistant and Needs attention show): a deleted item's runs age out."""
         with self.lock:
             cutoff = (now - timedelta(days=keep_days)).timestamp()
             doomed = [r[0] for r in self.con.execute(
-                f"""select id from (select id, ts, status, trigger,
+                f"""select id from (select id, item_id, ts, status, trigger,
                        row_number() over (partition by item_id order by ts desc) as n,
                        row_number() over (partition by item_id, trigger != 'dry_run' and {_REAL}
                                           order by ts desc) as real_n,
                        row_number() over (partition by item_id, trigger != 'dry_run' and {_GOOD}
                                           order by ts desc) as good_n from runs)
                    where status != 'running' and (n > ? or ts < ?)
-                     and not (trigger != 'dry_run' and (real_n = 1 or ({_GOOD} and good_n = 1)))""",
-                (keep_runs, cutoff)).fetchall()]
+                     and not (item_id in (select value from json_each(?))
+                              and trigger != 'dry_run' and (real_n = 1 or ({_GOOD} and good_n = 1)))""",
+                (keep_runs, cutoff, json.dumps(list(live)))).fetchall()]
             for run_id in doomed:
                 self.con.execute("delete from runs where id = ?", (run_id,))
                 (self.logs / f"{run_id}.log").unlink(missing_ok=True)

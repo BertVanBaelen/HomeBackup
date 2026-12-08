@@ -88,3 +88,14 @@ def test_run_log_is_identical_at_every_level(store):
     assert any(level == "CMD" for level, _ in info) and ("INFO", "Result: success") in info
     assert run_log("warning") == info == run_log("debug")
 
+
+
+def test_a_password_typed_into_the_mount_options_is_masked_in_every_log(caplog, store):
+    store.cfg.config.targets = [t.model_copy(update={"mount_options": "vers=3.0,password=hunter2,seal"}) if t.id == "tg3"
+                                else t for t in store.cfg.config.targets]
+    set_level(store, "debug")
+    caplog.clear()
+    run = asyncio.run(store.runner.execute(HA_CONFIG, "manual"))
+    run_log = "\n".join(line.msg for line in store.history.read_log(run.id))
+    assert "vers=3.0,password=***,seal" in run_log
+    assert "hunter2" not in run_log and "hunter2" not in caplog.text

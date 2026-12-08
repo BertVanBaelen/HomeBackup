@@ -7,6 +7,7 @@ import re
 import urllib.error
 from collections.abc import Callable
 from datetime import datetime
+from http.client import HTTPException
 from typing import TYPE_CHECKING
 
 from .models import Item, RunSummary
@@ -58,7 +59,7 @@ class Publisher:
         self.s, self.send = store, send
         self.known: set[str] = set()  # entity ids set by this process
         self.task: asyncio.Task | None = None
-        self.failing = False
+        self.failing: str | None = None  # kind of the outage already warned about: refused or unreachable
 
     def refresh(self):
         if self.task and not self.task.done():
@@ -71,20 +72,21 @@ class Publisher:
         self.task = asyncio.get_running_loop().create_task(asyncio.to_thread(self._pass, states))
 
     def _pass(self, states: dict[str, dict]):
-        problem = None
+        problem: tuple[str, str] | None = None  # (kind, text); an unreachable Core wins over a refused entity
         try:
             for entity_id, state in [*((e, None) for e in sorted(self.known - states.keys())), *states.items()]:
                 try:
                     self.send(entity_id, state)
                 except urllib.error.HTTPError as e:  # Core answered: one refused entity does not block the others
-                    problem = problem or f"{entity_id}: HTTP {e.code}"
+                    problem = problem or ("refused", f"{entity_id}: HTTP {e.code}")
                     continue
                 if state is None:
                     self.known.discard(entity_id)
                 else:
                     self.known.add(entity_id)
-        except (OSError, ValueError) as e:  # Core unreachable or hanging: the rest waits for the next pass
-            problem = str(e) or type(e).__name__
-        if problem and not self.failing:  # once, not every minute while Core is away
-            log.warning("Could not update Home Assistant entities: %s", problem)
-        self.failing = problem is not None
+        except (OSError, ValueError, HTTPException) as e:  # Core unreachable or hanging, or a proxy answering badly: the rest waits
+            problem = ("unreachable", str(e) or type(e).__name__)
+        kind = problem[0] if problem else None
+        if kind and kind != self.failing:  # once per kind of outage, not every minute, and a refused entity never hides an outage
+            log.warning("Could not update Home Assistant entities: %s", problem[1])
+        self.failing = kind

@@ -381,8 +381,10 @@ class Store:
                     return TargetTest(ok=False, problem=Message(code="drive_not_found"))
                 device = sink[-1].strip()
             dummy = Item(id="test", name="test", source="/media", target_id=probe.id, target_path="x", schedule="0 0 * * *")
-            mount = self.plan_for_target(dummy, probe, str(cred)).steps
-            argv = next(s.argv for s in mount if s.role == "mount")
+            plan = self.plan_for_target(dummy, probe, str(cred))
+            if plan.error:  # e.g. rsync flags the policy refuses: say so instead of failing with a 500
+                return TargetTest(ok=False, device=device, problem=plan.error)
+            argv = next(s.argv for s in plan.steps if s.role == "mount")
             Path(mp).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point
             if await self.exec([device if a == "{device}" else a for a in argv], sink.append) != 0:
                 return TargetTest(ok=False, device=device, problem=Message(code="mount_failed", params={"target": probe.name}))
