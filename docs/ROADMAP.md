@@ -11,8 +11,8 @@ HomeBackup is a Home Assistant add-on that copies HA data, Immich and media to U
 | 4 | 0.4.0 | Schedules, conflicts, hooks ✅ | `add-scheduler`, `add-hooks` |
 | 5 | 0.5.0 | Immich preset, user types, overlap ✅ | `add-immich-type`, `add-user-types`, `add-overlap-check` |
 | 6 | 0.6.0 | Real-device checks, hardening, HA integration and polish | `release-0-6` |
-| 7 | 0.7.0 | Archive output (zip/tar): space saving | analysis, then `add-archive-output` |
-| 8 | 0.8.0 | Restore: copy all items back | analysis, then `add-restore` |
+| 7 | 0.7.0 | Archive output (zip/tar): space saving | analysis, change `add-archive-output` written |
+| 8 | 0.8.0 | Restore: copy all items back | analysis, change `add-restore` written |
 | 9 | 0.9.0 | Cloud targets: Cloudflare R2, Hetzner | analysis, then `add-cloud-targets` |
 | 10 | 1.0.0 | Final check and release | `release-1-0` |
 

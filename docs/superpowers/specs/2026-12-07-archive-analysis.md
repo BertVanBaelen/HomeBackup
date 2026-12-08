@@ -170,6 +170,7 @@ Test strategy: policy tables (accepted and refused argv, colon names, every forb
 - **DA5.** Do you want hard-link snapshots (`--link-dest`) considered as the version feature instead of archives? They keep plain folders and cost no extra space for unchanged files, but need ext4/NTFS-class targets.
 - **DA6.** Encryption: none now (HA's own backups are encrypted by default), or required before archives of `/homeassistant` are allowed?
 - **DA7. Answered:** its own 0.x version (0.7.0) before the 1.0 final check.
+- **DA9 (new, from the OpenSpec change `add-archive-output`).** "Any item" is narrowed in the first cut to the built-in `rsync` type without `delete`: Immich Recent needs a file list that tar's policy forbids, and Immich and user types do more than copy a folder. Acceptable?
 - **DA8.** Stay with mirrors plus archives, or look at adopting a deduplicating tool (restic, borg, Kopia) for the "compact, restore points, off-site" combination? My call: stay, because the existing engine and policy are what the product is built on; the question is raised only because the three answers add up to what those tools do.
 
 ## Sources opened on 2026-12-07 (keys as used by the research)

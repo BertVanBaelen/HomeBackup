@@ -195,7 +195,8 @@ Test strategy beyond unit tests: spikes **S3** (HA picks up a tar in `/backup`?)
 - **DR3.** Should HomeBackup ever stage an HA backup into `/backup` (L3), accepting a new map and role? Recommendation: not until a spike shows the HA UI path is genuinely painful.
 - **DR4. Answered:** its own 0.x version (0.8.0) before the 1.0 final check; L0 (the written guide) is part of it and may land earlier.
 - **DR5. Implied by the second answer (confirm).** Accept read-write maps for `/homeassistant`, `/media` and `/share`, and reword "sources are read-only" to "except during an explicit restore"? Without it, "set it back" cannot be built. Recommendation: yes, only together with the dry-run diff, hold-to-confirm and undo folder above.
-- **DR6.** Should "all items" include the HA config folder and Immich? Recommendation: yes, listed in the dry run with the reason but unticked by default; the user can tick them.
+- **DR6. Answered (2026-12-07):** "all items" includes the HA config folder and Immich; they are listed in the dry run with the reason and **unticked by default**; the user can tick them.
+- **DR8 (new, from the OpenSpec change `add-restore`).** "All items" covers the built-in `rsync` and Immich items; user-type items are listed as "restored by hand", because their layout on the target is defined by the type. Acceptable?
 - **DR7.** How long is the undo folder kept, and who cleans it? Recommendation: kept until the user removes it, shown in the Restore dialog with its size, and counted in the free-space check.
 
 ## Sources opened on 2026-12-07
