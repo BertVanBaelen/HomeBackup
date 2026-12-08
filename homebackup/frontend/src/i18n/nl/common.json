@@ -195,7 +195,13 @@
     "nothing": "Niets gekopieerd",
     "so_far": "{{d}} tot nu",
     "showing": "{{shown}} van {{total}} runs",
-    "more": "Meer laden"
+    "more": "Meer laden",
+    "none_yet": "Er is nog niets gelopen",
+    "none_yet_body": "Runs verschijnen hier zodra een back-upitem volgens zijn schema loopt, of wanneer je er een start vanaf het overzicht.",
+    "to_dashboard": "Naar het overzicht",
+    "none_match": "Geen runs voor deze filter",
+    "none_match_body": "Geen van de bewaarde runs past bij het gekozen item en resultaat.",
+    "show_all": "Alle runs tonen"
   },
   "common": {
     "loading": "Laden…",
@@ -248,6 +254,20 @@
     "loading": "Laden…",
     "open": "{{name}} openen",
     "close": "{{name}} sluiten",
-    "tree": "Bronmappen"
+    "tree": "Bronmappen",
+    "no_roots": "HomeBackup ziet geen bronmappen. Typ het pad in het veld, of kijk na welke mappen de add-on mag lezen."
+  },
+  "guide": {
+    "title": "Je eerste back-up instellen",
+    "intro_empty": "Er zijn nog geen back-upitems. In drie stappen kom je tot een eerste gecontroleerde back-up:",
+    "intro": "In drie stappen kom je tot een eerste gecontroleerde back-up:",
+    "target": "Een doel toevoegen",
+    "target_hint": "Een USB-schijf of netwerkshare waar de back-ups naartoe geschreven worden.",
+    "item": "Een back-upitem toevoegen",
+    "item_hint": "Kies de map die je wilt back-uppen, het doel en een schema.",
+    "dry_run": "Een proefrun doen",
+    "dry_run_hint": "Open het item en kies Proefrun. Die controleert alles zonder ook maar één bestand te kopiëren.",
+    "done": "Klaar",
+    "next": "Volgende stap"
   }
 }

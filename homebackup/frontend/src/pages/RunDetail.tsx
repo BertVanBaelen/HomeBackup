@@ -77,6 +77,9 @@ export function RunDetail() {
         </span>
       </div>
 
+      {/* tells a screen reader how the run ended, without moving focus */}
+      <p role="status" className="sr-only">{running ? '' : t('run.ended', { result: t(`result.${run.status}`) })}</p>
+
       {running && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-line bg-panel px-6 py-4">
           {live && (

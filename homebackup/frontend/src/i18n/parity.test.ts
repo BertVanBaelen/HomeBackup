@@ -17,3 +17,11 @@ test('the Immich messages exist in en and nl', () => {
   expect(keys(nl1).filter(mine).sort()).toEqual(keys(en1).filter(mine).sort())
   expect(keys(nl2).filter(mine).sort()).toEqual(keys(en2).filter(mine).sort())
 })
+
+test('every string exists in English and Dutch (plural forms aside)', () => {
+  const files = import.meta.glob<Record<string, unknown>>('./*/*.json', { eager: true, import: 'default' })
+  const base = (o: object) => [...new Set(keys(o).map((k) => k.replace(/_(zero|one|two|few|many|other)$/, '')))].sort()
+  for (const [path, en] of Object.entries(files).filter(([p]) => p.startsWith('./en/'))) {
+    expect(base(files[path.replace('./en/', './nl/')]), path).toEqual(base(en))
+  }
+})

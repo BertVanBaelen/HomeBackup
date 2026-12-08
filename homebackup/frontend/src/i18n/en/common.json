@@ -198,7 +198,13 @@
     "nothing": "Nothing copied",
     "so_far": "{{d}} so far",
     "showing": "Showing {{shown}} of {{total}} runs",
-    "more": "Load more"
+    "more": "Load more",
+    "none_yet": "Nothing has run yet",
+    "none_yet_body": "Runs show up here once a backup item runs on its schedule, or when you start one from the Dashboard.",
+    "to_dashboard": "Go to the Dashboard",
+    "none_match": "No runs match this filter",
+    "none_match_body": "None of the kept runs fit the chosen item and result.",
+    "show_all": "Show all runs"
   },
   "common": {
     "loading": "Loading…",
@@ -251,6 +257,20 @@
     "loading": "Loading…",
     "open": "Open {{name}}",
     "close": "Close {{name}}",
-    "tree": "Source folders"
+    "tree": "Source folders",
+    "no_roots": "No source folders are visible to HomeBackup. Type the path in the field instead, or check which folders the add-on may read."
+  },
+  "guide": {
+    "title": "Set up your first backup",
+    "intro_empty": "There are no backup items yet. Three steps take you to a first checked backup:",
+    "intro": "Three steps take you to a first checked backup:",
+    "target": "Add a target",
+    "target_hint": "A USB drive or a network share that the backups are written to.",
+    "item": "Add a backup item",
+    "item_hint": "Choose the folder to back up, the target and a schedule.",
+    "dry_run": "Run a dry run",
+    "dry_run_hint": "Open the item and choose Dry run. It checks everything without copying a file.",
+    "done": "Done",
+    "next": "Next step"
   }
 }

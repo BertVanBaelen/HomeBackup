@@ -4,7 +4,8 @@ import {
   type BackupType, type Settings as SettingsT, fieldErrors, useApproveType, useCheckConfig, useConfigStatus, useRefreshTypes,
   useRevokeType, useSaveSettings, useScripts, useSettings, useTypeSource, useTypes,
 } from '@/api/client'
-import { ShieldCheck } from 'lucide-react'
+import { Package, ShieldCheck } from 'lucide-react'
+import { EmptyState } from '@/components/hb/EmptyState'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
 import { msg } from '@/lib/messages'
 import { Segmented } from '@/components/hb/Segmented'
@@ -34,6 +35,11 @@ export function Settings() {
   const dirty = JSON.stringify(form) !== JSON.stringify(saved)
   const errs = fieldErrors(save.error)
   const set = (patch: Partial<SettingsT>) => setEdit({ ...form, ...patch })
+  const refreshButton = (
+    <button type="button" onClick={() => refresh.mutate()} disabled={refresh.isPending} className={cn(GHOST, 'self-start')}>
+      {t('settings.refresh')}
+    </button>
+  )
   const num = (k: 'overdue_days' | 'keep_runs' | 'keep_days') =>
     ({ type: 'number', min: 1, value: Number.isNaN(form[k]) ? '' : form[k], onChange: (e: ChangeEvent<HTMLInputElement>) => set({ [k]: e.target.valueAsNumber }) })
 
@@ -136,12 +142,18 @@ export function Settings() {
           </Section>
 
           <Section id="set-types" title={t('settings.types')} hint={t('settings.types_hint')}>
-            <ul className="m-0 flex list-none flex-col gap-3 p-0">
-              {types?.map((ty) => <TypeRow key={ty.id} ty={ty} />)}
-            </ul>
-            <button type="button" onClick={() => refresh.mutate()} disabled={refresh.isPending} className={cn(GHOST, 'self-start')}>
-              {t('settings.refresh')}
-            </button>
+            {types?.length === 0 ? (
+              <EmptyState level={3} icon={Package} title={t('settings.types_empty')} action={refreshButton}>
+                {t('settings.types_empty_body')}
+              </EmptyState>
+            ) : (
+              <>
+                <ul className="m-0 flex list-none flex-col gap-3 p-0">
+                  {types?.map((ty) => <TypeRow key={ty.id} ty={ty} />)}
+                </ul>
+                {refreshButton}
+              </>
+            )}
           </Section>
 
           <section aria-labelledby="set-priv" className="flex items-start gap-3 rounded-2xl border border-line bg-panel2 px-6 py-5">
@@ -158,8 +170,9 @@ export function Settings() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pt-1">
-        <span className={save.isError && !Object.keys(errs).length ? 'text-fail' : 'text-faint'}>
-          {save.isError && !Object.keys(errs).length ? save.error.message : t('settings.applies')}
+        <span role="status" className={save.isError && !Object.keys(errs).length ? 'text-fail' : 'text-faint'}>
+          {save.isError && !Object.keys(errs).length ? save.error.message
+            : save.isSuccess && !dirty ? t('settings.saved') : t('settings.applies')}
         </span>
         <div className="flex gap-2">
           <button type="button" onClick={() => { setEdit(undefined); save.reset() }}

@@ -77,3 +77,31 @@ test('refreshes types and checks the config file', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Check again' }))
   expect(calls.map((c) => c.call)).toEqual(expect.arrayContaining(['POST types/refresh', 'POST config/check']))
 })
+
+test('the save result and a save error are announced in a live region', async () => {
+  const overrides: Record<string, unknown> = { 'PUT settings': null }
+  mockApi(overrides)
+  page()
+  const runs = await screen.findByLabelText('Runs per item')
+  const status = screen.getByRole('status')
+  expect(status).toHaveTextContent('Changes apply to the next run.')
+  await userEvent.type(runs, '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('HTTP 404')
+
+  delete overrides['PUT settings']
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+  expect(await screen.findByText('Settings saved.')).toBe(screen.getByRole('status'))
+})
+
+test.each([
+  ['en', 'No backup types are loaded', 'Refresh'],
+  ['nl', 'Er zijn geen back-uptypes geladen', 'Vernieuwen'],
+])('with no backup types the list says how to get them (%s)', async (lng, title, refresh) => {
+  await i18n.changeLanguage(lng)
+  mockApi({ types: [] })
+  page()
+  expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: refresh })).toBeInTheDocument()
+  await i18n.changeLanguage('en')
+})

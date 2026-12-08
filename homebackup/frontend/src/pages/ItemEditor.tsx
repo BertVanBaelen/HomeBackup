@@ -1,4 +1,4 @@
-import { ArrowLeft, Trash2 } from 'lucide-react'
+import { ArrowLeft, Package, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -7,6 +7,7 @@ import {
   fieldErrors, useDeleteItem, useDryRun, useItem, useItemCheck, useSaveItem, useScripts, useSettings, useStatus,
   useTargets, useTypes,
 } from '@/api/client'
+import { EmptyState } from '@/components/hb/EmptyState'
 import { SourceField } from '@/components/hb/FolderPicker'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
 import { SchedulePicker } from '@/components/hb/SchedulePicker'
@@ -133,12 +134,18 @@ function Editor({ initial, types, targets, settings, scripts }: {
               <span id="ed-enabled" className="font-semibold">{t('editor.enabled')}</span>
               <Switch on={form.enabled} labelledBy="ed-enabled" onClick={() => set({ enabled: !form.enabled })} />
             </div>
-            <div role="group" aria-label={t('editor.type')} className={cardGrid}>
+            {types.length === 0 && (
+              <EmptyState level={3} icon={Package} title={t('settings.types_empty')}
+                action={<Link to="/settings" className={cn(pill, 'border border-line2 text-foreground')}>{t('editor.to_settings')}</Link>}>
+                {t('editor.types_empty_body')}
+              </EmptyState>
+            )}
+            {types.length > 0 && <div role="group" aria-label={t('editor.type')} className={cardGrid}>
               {types.map((ty) => (
                 <Card key={ty.id} on={ty.id === form.type} disabled={ty.state !== 'ok'} onClick={() => pickType(ty.id)}
                   title={ty.name} desc={ty.error ? msg(ty.error) : ty.state === 'needs_approval' ? t('settings.state_needs_approval') : ty.description || t(`editor.type_desc.${ty.id}`, { defaultValue: '' })} />
               ))}
-            </div>
+            </div>}
             {type && !type.builtin && (
               <span className={hint}>
                 <Trans i18nKey="editor.type_note" values={{ path: `types/${type.id}/` }}
@@ -300,7 +307,7 @@ function Editor({ initial, types, targets, settings, scripts }: {
         </div>
       </div>
 
-      <div className="sticky bottom-0 -mx-[clamp(16px,4vw,32px)] border-t border-line bg-background px-[clamp(16px,4vw,32px)] py-3">
+      <div data-sticky-bar className="sticky bottom-0 -mx-[clamp(16px,4vw,32px)] border-t border-line bg-background px-[clamp(16px,4vw,32px)] py-3">
         {save.error && !Object.keys(errors).length && (
           <p role="alert" className="mt-0 mb-2 text-fail">{t('editor.save_failed', { error: save.error.message })}</p>
         )}

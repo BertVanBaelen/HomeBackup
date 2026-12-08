@@ -76,6 +76,8 @@
     "save": "Opslaan",
     "save_failed": "Opslaan mislukt: {{error}}",
     "source_hint_immich": "Wordt alleen-lezen geopend. HomeBackup schrijft nooit naar een bron. Kies voor Immich de mediamap (UPLOAD_LOCATION).",
-    "delete_full_only": "Verwijderen op het doel kan alleen in de modus Volledig."
+    "delete_full_only": "Verwijderen op het doel kan alleen in de modus Volledig.",
+    "types_empty_body": "Elk item heeft een back-uptype nodig. Vernieuw de types in Instellingen.",
+    "to_settings": "Naar Instellingen"
   }
 }

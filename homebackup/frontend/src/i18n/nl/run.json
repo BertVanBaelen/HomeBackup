@@ -37,6 +37,7 @@
     "search": "Zoeken in de log",
     "log_lines": "Logregels",
     "no_log": "Voor deze run is geen log bewaard.",
-    "no_match": "Geen regels gevonden."
+    "no_match": "Geen regels gevonden.",
+    "ended": "De run is klaar: {{result}}."
   }
 }

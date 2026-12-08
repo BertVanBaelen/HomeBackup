@@ -6,6 +6,7 @@ import {
   type TargetIn, type TargetTest, type TargetView,
   fieldErrors, useDeleteTarget, useDevices, useItems, useSaveTarget, useTargets, useTestTarget,
 } from '@/api/client'
+import { EmptyState } from '@/components/hb/EmptyState'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
 import { type SegmentOption, Segmented } from '@/components/hb/Segmented'
 import { Select } from '@/components/hb/Select'
@@ -60,12 +61,7 @@ export function Targets() {
       </div>
 
       {targets.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line2 bg-panel px-6 py-10 text-center">
-          <HardDrive aria-hidden className="size-8 text-accent-ink" />
-          <h2 className="m-0 text-lg font-semibold">{t('targets.empty_title')}</h2>
-          <p className="m-0 max-w-[46ch] text-faint">{t('targets.empty_body')}</p>
-          {newButton}
-        </div>
+        <EmptyState icon={HardDrive} title={t('targets.empty_title')} action={newButton}>{t('targets.empty_body')}</EmptyState>
       ) : (
         <ul aria-label={t('targets.list')} className="m-0 grid list-none gap-4 p-0 min-[600px]:grid-cols-2 lg:grid-cols-3">
           {targets.map((x) => <Card key={x.id} x={x} current={x.id === id} used={x.used_by.map((u) => names[u] ?? u)} />)}
@@ -100,10 +96,10 @@ function Card({ x, current, used }: { x: TargetView; current: boolean; used: str
             <h2 className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{x.name}</h2>
             <span className="text-faint">{kind}</span>
           </div>
-          {current
-            ? <span className="shrink-0 text-[13px] font-semibold text-accent-ink">{t('targets.editing')}</span>
-            : <Link to={`/targets/${x.id}`} aria-label={t('targets.edit_name', { name: x.name })}
-                className={`${pill} shrink-0 border border-line2 text-foreground`}>{t('targets.edit')}</Link>}
+          {/* one element in both states, so focus can return to it when the sheet closes */}
+          <Link to={`/targets/${x.id}`} aria-label={t('targets.edit_name', { name: x.name })}
+            className={current ? 'shrink-0 text-[13px] font-semibold text-accent-ink no-underline'
+              : `${pill} shrink-0 border border-line2 text-foreground`}>{t(current ? 'targets.editing' : 'targets.edit')}</Link>
         </div>
         <span className="font-mono text-[12.5px] text-soft [overflow-wrap:anywhere]">{ident}</span>
         <span className={cn('flex items-start gap-2 font-semibold', s.ok ? 'text-ok' : 'text-fail')}>

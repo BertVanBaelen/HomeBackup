@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useRef } from 'react'
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer'
 
 /**
  * Bottom sheet in the style of Kokonut's smooth drawer: rounded top, small grab handle, drag down to close.
  * Used for "do something" moments: a new or edited target, picking a source folder.
+ * Focus moves into the sheet when it opens and back to whatever opened it when it closes.
  */
 export function Sheet({ open, onOpenChange, title, description, children, footer }: {
   open: boolean
@@ -13,9 +14,12 @@ export function Sheet({ open, onOpenChange, title, description, children, footer
   children: ReactNode
   footer?: ReactNode
 }) {
+  const opener = useRef<HTMLElement | null>(null)
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
+    <Drawer open={open} onOpenChange={onOpenChange} autoFocus>
       <DrawerContent
+        onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null }}
+        onCloseAutoFocus={(e) => { e.preventDefault(); opener.current?.focus() }}
         className="mx-auto w-full max-w-[760px] rounded-t-3xl border border-b-0 border-line bg-panel text-foreground outline-none data-[vaul-drawer-direction=bottom]:max-h-[92vh] [&>div:first-child]:hidden">
         <div className="flex h-full max-h-[92vh] flex-col">
           <div aria-hidden className="flex h-6 shrink-0 items-center justify-center">

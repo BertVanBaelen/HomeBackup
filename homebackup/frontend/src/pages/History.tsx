@@ -1,8 +1,9 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, History as HistoryIcon, SearchX } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { type Result, type RunSummary, type Status, useItems, useRuns, useSettings, useStatus } from '@/api/client'
+import { EmptyState } from '@/components/hb/EmptyState'
 import { Segmented } from '@/components/hb/Segmented'
 import { Select } from '@/components/hb/Select'
 import { StatusPill } from '@/components/hb/Status'
@@ -24,6 +25,8 @@ export function History() {
   const page = useRuns({ item_id: itemId, status: result, limit }).data
   const names = Object.fromEntries(items.map((i) => [i.id, i.name]))
   const all = page ? Object.values(page.counts).reduce((a, b) => a + b, 0) : 0
+  const filtered = !!itemId || !!result
+  const pill = 'inline-flex min-h-11 items-center rounded-full border border-line2 bg-transparent px-5 font-semibold text-foreground no-underline'
 
   return (
     <>
@@ -49,22 +52,34 @@ export function History() {
           }))} />
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-line bg-panel">
+      {page?.runs.length === 0 && (filtered ? (
+        <EmptyState icon={SearchX} title={t('history.none_match')} action={
+          <button type="button" className={pill} onClick={() => { setItemId(undefined); setResult(undefined); setLimit(PAGE) }}>
+            {t('history.show_all')}
+          </button>}>
+          {t('history.none_match_body')}
+        </EmptyState>
+      ) : (
+        <EmptyState icon={HistoryIcon} title={t('history.none_yet')} action={<Link to="/" className={pill}>{t('history.to_dashboard')}</Link>}>
+          {t('history.none_yet_body')}
+        </EmptyState>
+      ))}
+
+      {!!page?.runs.length && <div className="overflow-hidden rounded-2xl border border-line bg-panel">
         <div aria-hidden className={`${GRID} hidden border-b border-line px-5 py-3 text-xs font-semibold tracking-[0.04em] text-faint uppercase lg:grid`}>
           <span>{t('history.col_result')}</span><span>{t('history.col_item')}</span><span>{t('history.col_started')}</span>
           <span>{t('history.col_duration')}</span><span>{t('history.col_copied')}</span><span>{t('history.col_detail')}</span><span />
         </div>
         <ul className="m-0 flex list-none flex-col gap-px bg-line p-0">
-          {page?.runs.map((r) => status && <RunRow key={r.id} r={r} name={names[r.item_id] ?? r.item_id} status={status} />)}
+          {page.runs.map((r) => status && <RunRow key={r.id} r={r} name={names[r.item_id] ?? r.item_id} status={status} />)}
         </ul>
-      </div>
+      </div>}
 
-      {page && (
+      {!!page?.runs.length && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-faint">{t('history.showing', { shown: page.runs.length, total: page.total })}</span>
           {page.runs.length < page.total && (
-            <button type="button" onClick={() => setLimit((l) => l + PAGE)}
-              className="inline-flex min-h-11 items-center rounded-full border border-line2 bg-transparent px-5 font-semibold text-foreground">
+            <button type="button" onClick={() => setLimit((l) => l + PAGE)} className={pill}>
               {t('history.more')}
             </button>
           )}

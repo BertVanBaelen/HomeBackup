@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import i18n from '@/i18n'
+import type { ItemView } from '@/api/client'
 import { api, mockApi, renderPage } from '@/test/render'
 import { Dashboard } from './Dashboard'
 
@@ -51,4 +52,67 @@ test('Run now needs a hold: a short click does nothing, a full hold starts the r
   await act(() => vi.advanceTimersByTimeAsync(50))
   expect(calls.map((c) => c.call)).toEqual(['POST items/it5/run'])
   vi.useRealTimers()
+})
+
+describe('first-run guide', () => {
+  const quiet = { ...api.status as object, running: [], attention: [], queue: [] }
+  const item = (api.items as ItemView[])[4]
+  const guide = () => screen.findByRole('region', { name: 'Set up your first backup' })
+  const steps = async () => within(await screen.findByRole('list', { name: 'Set up your first backup' })).getAllByRole('listitem')
+  afterEach(() => i18n.changeLanguage('en'))
+
+  test('fresh install: three steps, the first one active', async () => {
+    mockApi({ status: quiet, items: [], targets: [] })
+    renderPage(<Dashboard />)
+    expect(await guide()).toHaveTextContent('There are no backup items yet.')
+    const [target, add, dry] = await steps()
+    expect(target).toHaveAttribute('aria-current', 'step')
+    expect(within(target).getByRole('link', { name: 'Add a target' })).toHaveAttribute('href', '/targets/new')
+    expect(within(add).getByRole('link', { name: 'Add a backup item' })).toHaveAttribute('href', '/items/new')
+    expect(within(dry).getByRole('link', { name: 'Run a dry run' })).toBeInTheDocument()
+    expect(screen.queryByText('Done')).not.toBeInTheDocument()
+  })
+
+  test('fresh install in Dutch', async () => {
+    await i18n.changeLanguage('nl')
+    mockApi({ status: quiet, items: [], targets: [] })
+    renderPage(<Dashboard />)
+    expect(await screen.findByRole('region', { name: 'Je eerste back-up instellen' })).toHaveTextContent('Er zijn nog geen back-upitems.')
+    expect(screen.getByRole('link', { name: 'Een doel toevoegen' })).toHaveAttribute('href', '/targets/new')
+    expect(screen.getByRole('link', { name: 'Een back-upitem toevoegen' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Een proefrun doen' })).toBeInTheDocument()
+  })
+
+  test('target only: the first step is done and the second active', async () => {
+    mockApi({ status: quiet, items: [] })
+    renderPage(<Dashboard />)
+    const [target, add] = await steps()
+    expect(target).toHaveTextContent('Done')
+    expect(target).not.toHaveAttribute('aria-current')
+    expect(add).toHaveAttribute('aria-current', 'step')
+  })
+
+  test('target and item but no run yet: the dry run is next and opens the item', async () => {
+    mockApi({ status: quiet, items: [{ ...item, last_run: null, recent: [] }] })
+    renderPage(<Dashboard />)
+    const [, add, dry] = await steps()
+    expect(add).toHaveTextContent('Done')
+    expect(dry).toHaveAttribute('aria-current', 'step')
+    expect(within(dry).getByRole('link', { name: 'Run a dry run' })).toHaveAttribute('href', `/items/${item.id}`)
+    expect(screen.getAllByRole('link', { name: item.name }).length).toBeGreaterThan(0)
+  })
+
+  test('existing install after an upgrade: no guide', async () => {
+    mockApi()
+    renderPage(<Dashboard />)
+    expect(await screen.findByRole('heading', { name: 'Backup items' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Set up your first backup' })).not.toBeInTheDocument()
+  })
+
+  test('after the first dry run the guide is gone', async () => {
+    mockApi({ status: quiet, items: [{ ...item, last_run: { ...item.last_run!, trigger: 'dry_run' } }] })
+    renderPage(<Dashboard />)
+    expect((await screen.findAllByRole('link', { name: item.name })).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('region', { name: 'Set up your first backup' })).not.toBeInTheDocument()
+  })
 })

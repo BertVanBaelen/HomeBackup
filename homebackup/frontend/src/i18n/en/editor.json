@@ -76,6 +76,8 @@
     "save": "Save",
     "save_failed": "Could not save: {{error}}",
     "source_hint_immich": "Opened read-only. HomeBackup never writes to a source. For Immich, pick the media folder (UPLOAD_LOCATION).",
-    "delete_full_only": "Deleting on the target is only available in Full mode."
+    "delete_full_only": "Deleting on the target is only available in Full mode.",
+    "types_empty_body": "Every item needs a backup type. Refresh the types in Settings.",
+    "to_settings": "Open Settings"
   }
 }
