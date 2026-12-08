@@ -222,6 +222,7 @@ class Runner:
         s.history.save(run)
         s.history.prune(s.settings.keep_runs, s.settings.keep_days, s.clock())
         self.current = self.progress = None
+        s.publisher.refresh()  # never waits for Home Assistant
         await self._hook(run, item.name, s.hook_for(item, run.status))
         return run
 

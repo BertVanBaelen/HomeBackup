@@ -17,6 +17,7 @@ from croniter import croniter
 from . import fixtures as fx
 from . import ha
 from .config import ConfigFile, new_id
+from .entities import Publisher, item_states
 from .history import History
 from .models import (
     Attention,
@@ -88,7 +89,8 @@ class Store:
                  port_check: Callable[[str, int], Awaitable[bool]] = port_open,
                  clock: Callable[[], datetime] | None = None, time_zone: str | None = None,
                  scripts: Callable[[], list[str] | None] = ha.scripts, type_dirs: list[tuple[Path, bool]] | None = None,
-                 call_script: Callable[[str, dict], str | None] = ha.call_script, scheduler: bool = True):
+                 call_script: Callable[[str, dict], str | None] = ha.call_script, scheduler: bool = True,
+                 publish: Callable[[str, dict | None], None] = ha.set_state):
         self.data_dir = data_dir
         self.cfg = ConfigFile(config_path, data_dir / "secrets")
         self.cfg.load()
@@ -109,6 +111,7 @@ class Store:
         # the read-only source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
         self.runner = Runner(self)
+        self.publisher = Publisher(self, publish)
 
     # --- construction ----------------------------------------------------------------------
     @classmethod
@@ -134,7 +137,8 @@ class Store:
         store = cls(data, data / "homebackup.yaml", data / "mnt",
                     FakeExec(fx.DEVICES, rsync_seconds=rsync_seconds, rsync_bytes=int(45.6 * fx.GB)),
                     port_check=lambda host, port: _true(), clock=clock, time_zone="Europe/Brussels",
-                    scripts=lambda: fx.SCRIPTS, call_script=lambda entity, variables: None, scheduler=False)
+                    scripts=lambda: fx.SCRIPTS, call_script=lambda entity, variables: None, scheduler=False,
+                    publish=lambda entity, state: None)
         if fresh:
             store.cfg.config.targets, store.cfg.config.items = list(fx.TARGETS), list(fx.ITEMS)
             store.cfg.config.settings = fx.SETTINGS.model_copy()
@@ -210,11 +214,20 @@ class Store:
         real = [r for r in runs if r.trigger != "dry_run"]  # dry runs say nothing about the backup
         finished = [r for r in real if r.status != "running"]
         ok = next((r for r in finished if r.status in ("success", "warning")), None)
-        valid = croniter.is_valid(item.schedule)
-        return ItemView(**item.model_dump(),
-                        next_run=self._next_runs(item.schedule, 1)[0] if item.enabled and valid else None,
+        return ItemView(**item.model_dump(), next_run=self._next_run(item),
                         last_run=runs[0] if runs else None,
                         recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None)
+
+    def entity_states(self) -> dict[str, dict]:
+        """What Home Assistant shows for every item: entity id -> {"state", "attributes"}."""
+        out: dict[str, dict] = {}
+        for item in self.items.values():
+            out |= item_states(item, self.history.newest(item.id), self.history.newest(item.id, good=True),
+                               self._next_run(item))
+        return out
+
+    def _next_run(self, item: Item) -> datetime | None:
+        return self._next_runs(item.schedule, 1)[0] if item.enabled and croniter.is_valid(item.schedule) else None
 
     def _next_runs(self, cron: str, n: int) -> list[datetime]:
         it = croniter(cron, self.clock().astimezone(ZoneInfo(self.tz)))

@@ -10,6 +10,8 @@ from .models import LogLine, Message, RunDetail, RunSummary
 
 _log = logging.getLogger(__name__)
 STATUSES = ("success", "warning", "failure", "running")
+_REAL = "status != 'running'"  # SQL: a finished run
+_GOOD = "status in ('success', 'warning')"
 
 
 class History:
@@ -59,6 +61,14 @@ class History:
                                     (item_id, limit)).fetchall()
             return [RunSummary.model_validate_json(r[0]) for r in rows]
 
+    def newest(self, item_id: str, good: bool = False) -> RunSummary | None:
+        """The item's newest finished real run (dry runs excluded), or with `good` its newest success or warning."""
+        which = _GOOD if good else _REAL
+        with self.lock:
+            row = self.con.execute(f"select data from runs where item_id = ? and trigger != 'dry_run' and {which} "
+                                   "order by ts desc limit 1", (item_id,)).fetchone()
+            return RunSummary.model_validate_json(row[0]) if row else None
+
     def mark_interrupted(self):
         """Runs left 'running' by a restart did not finish."""
         with self.lock:
@@ -86,12 +96,20 @@ class History:
 
     # --- retention -----------------------------------------------------------------------
     def prune(self, keep_runs: int, keep_days: int, now: datetime) -> list[str]:
+        """Removes runs past either limit, except per item the newest real and the newest good run (what Home
+        Assistant and Needs attention show) and a run that is still running."""
         with self.lock:
             cutoff = (now - timedelta(days=keep_days)).timestamp()
             doomed = [r[0] for r in self.con.execute(
-                """select id from (select id, ts, status,
-                       row_number() over (partition by item_id order by ts desc) as n from runs)
-                   where status != 'running' and (n > ? or ts < ?)""", (keep_runs, cutoff)).fetchall()]
+                f"""select id from (select id, ts, status, trigger,
+                       row_number() over (partition by item_id order by ts desc) as n,
+                       row_number() over (partition by item_id, trigger != 'dry_run' and {_REAL}
+                                          order by ts desc) as real_n,
+                       row_number() over (partition by item_id, trigger != 'dry_run' and {_GOOD}
+                                          order by ts desc) as good_n from runs)
+                   where status != 'running' and (n > ? or ts < ?)
+                     and not (trigger != 'dry_run' and (real_n = 1 or ({_GOOD} and good_n = 1)))""",
+                (keep_runs, cutoff)).fetchall()]
             for run_id in doomed:
                 self.con.execute("delete from runs where id = ?", (run_id,))
                 (self.logs / f"{run_id}.log").unlink(missing_ok=True)

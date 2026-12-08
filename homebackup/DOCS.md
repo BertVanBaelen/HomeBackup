@@ -32,8 +32,57 @@ Back up Home Assistant, Immich and media folders to USB drives and network share
 
 ## Run history and logs
 
-- **Retention.** After every run HomeBackup keeps, per item, the newest **30 runs** (*Keep runs*) and removes runs older than **90 days** (*Keep days*); whichever limit is reached first removes a run, together with its run log. A run that is still running is never removed. Both limits are in Settings.
+- **Retention.** After every run HomeBackup keeps, per item, the newest **30 runs** (*Keep runs*, dry runs included) and removes runs older than **90 days** (*Keep days*); whichever limit is reached first removes a run, together with its run log. Two runs per item are always kept, whatever the limits say: its newest real run (not a dry run) and its newest good run (success or warning), so the Home Assistant entities and **Needs attention** never lose them. A run that is still running is never removed. Both limits are in Settings.
 - **Log level.** *Log level* in Settings (info, warning or debug) sets what HomeBackup writes to the add-on's log (Settings › Add-ons › HomeBackup › Log). It applies as soon as you save, without a restart. At debug every run's log lines are written there too. The run log in Run details is always complete, at every level. No level writes a share password or the Supervisor token.
+
+## Home Assistant entities
+
+HomeBackup shows every item in Home Assistant as three sensors, for dashboards and automations. For an item with the id `it_1a2b3c4d`:
+
+| Entity | State | Attributes |
+|---|---|---|
+| `sensor.homebackup_it_1a2b3c4d_last_result` | `success`, `warning` or `failure` of the last real run; `unknown` if it never ran | `message`: the reason code, for example `cancelled` |
+| `sensor.homebackup_it_1a2b3c4d_last_success` | end time of the last good run (success or warning); `unknown` if there is none | |
+| `sensor.homebackup_it_1a2b3c4d_next_run` | time of the next scheduled run; `unknown` if the item is disabled or its schedule is invalid | |
+
+- **Names.** Each entity's name follows the item's name ("ha-config last result", "ha-config last good run", "ha-config next run"); renaming an item changes the names, never the entity ids. Every entity also has an `item_id` attribute.
+- **Ids.** The id part is the item's hidden id from `homebackup.yaml` (search for `homebackup` under Developer tools › States to see them all). An id with other characters than lowercase letters, digits and single underscores is made safe and gets a short code of its own, so two items never share an entity: the id `Photos (Mum)` gives `sensor.homebackup_photos_mum_h4a199828_last_result`, `sensor.homebackup_photos_mum_h4a199828_last_success` and `sensor.homebackup_photos_mum_h4a199828_next_run`.
+- **Dry runs** never change these sensors. A run you cancel counts as `failure` with the message `cancelled`, and leaves the last good run as it was.
+- **Updates.** HomeBackup updates the sensors after every run and once a minute, so after a Home Assistant restart they are back within a minute. When an item is deleted its sensors are removed within a minute. If Home Assistant cannot be reached, HomeBackup writes one warning to the add-on log and tries again a minute later; your backups never wait for it.
+- **Limits.** These sensors are set through Home Assistant's API, not by an integration: they have no entry in the entity registry, so you cannot rename them, give them an area or change their settings in Home Assistant's UI. *[This is the provisional design; it is being checked on a real Home Assistant.]*
+
+Example automation, a notification when an item's result turns to failure (it fires on the change, not again for a second failure in a row; for a message after every run, use a hook):
+
+```yaml
+automation:
+  - alias: "Backup failed"
+    triggers:
+      - trigger: state
+        entity_id: sensor.homebackup_it_1a2b3c4d_last_result
+        to: "failure"
+    conditions:  # not when the sensor is only being recreated, for example after a restart
+      - condition: template
+        value_template: "{{ trigger.from_state is not none }}"
+    actions:
+      - action: notify.notify
+        data:
+          message: >-
+            Backup {{ state_attr(trigger.entity_id, 'friendly_name') }}:
+            {{ state_attr(trigger.entity_id, 'message') }}
+```
+
+Example dashboard card:
+
+```yaml
+type: entities
+title: Backups
+entities:
+  - entity: sensor.homebackup_it_1a2b3c4d_last_result
+  - entity: sensor.homebackup_it_1a2b3c4d_last_success
+    format: relative
+  - entity: sensor.homebackup_it_1a2b3c4d_next_run
+    format: relative
+```
 
 ## Upgrades, downgrades and backups
 

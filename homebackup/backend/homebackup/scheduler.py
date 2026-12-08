@@ -33,6 +33,7 @@ class Scheduler:
 
     async def tick(self):
         s = self.s
+        s.publisher.refresh()  # every minute, so states lost in a Core restart come back; never waits for HA
         now = s.clock()
         due = sorted(((slot, item) for item in s.items.values() if (slot := self.due_slot(item, now))),
                      key=lambda d: (d[0], d[1].name))
