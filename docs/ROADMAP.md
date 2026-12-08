@@ -13,7 +13,7 @@ HomeBackup is a Home Assistant add-on that copies HA data, Immich and media to U
 | 6 | 0.6.0 | Real-device checks, hardening, HA integration and polish | `release-0-6` |
 | 7 | 0.7.0 | Archive output (zip/tar): space saving | analysis, change `add-archive-output` written |
 | 8 | 0.8.0 | Restore: copy all items back | analysis, change `add-restore` written |
-| 9 | 0.9.0 | Cloud targets: Cloudflare R2, Hetzner | analysis, then `add-cloud-targets` |
+| 9 | 0.9.0 | Cloud targets: Cloudflare R2, Hetzner Storage Box | analysis, change `add-cloud-targets` written |
 | 10 | 1.0.0 | Final check and release | `release-1-0` |
 
 Product-owner decision, 2026-12-07: each of the three new features is its own 0.x version, and 1.0.0 is one last check after all of them. The order of 0.7 to 0.9 is my call (archives are the smallest step and restore must handle them, cloud is the most security-sensitive and benefits from the rules the others set); the analyses explain it.
@@ -83,8 +83,8 @@ Goal: one Restore button, on a target or a History row, that copies all items ba
 - The written disaster-recovery guide (L0) is part of this version and may land earlier.
 
 ## Phase 9: Cloud targets (0.9.0)
-Goal: Cloudflare R2 and Hetzner as backup targets, through one S3-compatible transport (rclone). Analysis: [cloud targets](superpowers/specs/2026-12-07-r2-target-analysis.md).
-- Presets for R2 and Hetzner Object Storage; a Hetzner Storage Box over SMB is checked in 0.6.0 and over SFTP only if needed.
+Goal: Cloudflare R2 and a Hetzner Storage Box as backup targets, through one transport (rclone: S3 for R2, SFTP for the Storage Box). Analysis: [cloud targets](superpowers/specs/2026-12-07-r2-target-analysis.md).
+- Presets for R2 and a Hetzner Storage Box over SFTP (the owner's Hetzner product); the Storage Box over SMB with `seal` is checked in 0.6.0 and needs no new code. Generic items first; Immich on a cloud target later.
 - Warnings when sensitive data is about to leave (hold-to-confirm per item, target and source; scheduled runs fail safe).
 - Restore from the cloud is part of this version, and the privacy rule is reworded with it.
 

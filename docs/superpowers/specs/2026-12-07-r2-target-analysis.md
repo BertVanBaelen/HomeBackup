@@ -12,7 +12,8 @@ The request, as given (Dutch): "make it possible to add an R2". Read as **Cloudf
 - **Consequence for D2:** with more than one provider this is a **general S3-compatible target with provider presets** (R2, Hetzner Object Storage), not "R2 only". The shape in 5.2 is written that way, and the endpoint is validated per preset (no free-text endpoint in the first cut).
 - **Sensitive data (D4):** "give warnings when sensitive data is about to leave." Warn, do not block. A concrete proposal is in 5.6, for the product owner to correct.
 - **Placement (D6):** its own 0.x version before 1.0; 1.0 is one last check after all three features.
-- **Still open:** what the cloud target must protect (HA's backup tars, the HA config, Immich), which Hetzner product (D8), and the points the decisions list at the end marks open.
+- **Hetzner product (D8), answered 2026-12-07:** a **Storage Box**. See 5.5 for the updated recommendation: the first cut is the rclone transport, a Cloudflare R2 preset and a Storage Box preset over SFTP (SMB with `seal` stays the zero-cost route, checked in `release-0-6`). A Hetzner Object Storage preset is not built, because the product owner has no such account to verify it against.
+- **Still open:** what the cloud target must protect (HA's backup tars, the HA config, Immich), and the points the decisions list at the end marks open.
 
 ## 0. Read first: five findings that change the request
 
@@ -161,7 +162,9 @@ A user type is code that emits argv. Giving it rclone means publishing a second 
 | Hetzner Storage Box over SFTP | rclone `type = sftp` | A preset, host key pinning, a key or password in the generated config |
 | Hetzner Storage Box over rsync/SSH | none | Not recommended (policy, no `ssh`, key handling) |
 
-Recommendation: the first cut is the transport plus R2 plus Hetzner Object Storage. Storage Box over SMB is checked in `release-0-6` because it costs nothing, and the SFTP preset is added only if SMB over the Internet turns out to be unusable. Which product the product owner actually has is D8.
+Recommendation (updated after D8: the product owner has a Storage Box): the first cut is the rclone transport, a Cloudflare R2 preset and a **Storage Box preset over SFTP**. SMB with `seal` stays the zero-cost route, checked in `release-0-6` (task 1.9): if it works from the owner's network it needs no new code, and the SFTP preset exists for networks where port 445 is blocked. A Hetzner Object Storage preset is not built (no account to verify it); it would be one more preset on the same transport later.
+
+**rsync over SSH, reconsidered.** It is the Storage Box's native protocol and would keep every rsync feature (delta transfer, the filter language, Immich Recent, the runner's rsync branch), whereas rclone over SFTP is copy-only and per file. It still needs an `ssh` client in the image, a key pair and pinned host-key handling, a core-owned `-e` value that the policy accepts only when generated (the policy refuses `-e` today) and a new rsync destination form `user@host:path`. That is a second new transport next to rclone, and rclone is needed anyway for R2. So: SFTP through rclone first, and rsync over SSH only if the SFTP route proves too slow or too limited on the owner's box (spike S7 measures it).
 
 ### 5.6 Warnings when sensitive data is about to leave (answer to D4; a proposal to correct)
 
@@ -200,7 +203,7 @@ The product owner asked for warnings, not blocks. Proposal:
 ## 7. Phasing (if approved)
 
 - **R2-0 prerequisite:** explicit step roles in plans and runner; `Exec` `env`; no behaviour change. Tests prove the existing suites are unchanged.
-- **R2-1:** `object` target, secret handling, Test target, rclone policy, Generic rsync type on R2 (copy-only), runner branch, overlap, UI, docs and privacy wording, `FakeExec` simulation of rclone, policy table tests, spikes S1 and S2.
+- **R2-1 (0.9.0; the target kind is `cloud` with a provider; presets R2 and Storage Box over SFTP):** `object` target, secret handling, Test target, rclone policy, Generic rsync type on R2 (copy-only), runner branch, overlap, UI, docs and privacy wording, `FakeExec` simulation of rclone, policy table tests, spikes S1 and S2.
 - **R2-2:** Immich Full on R2 (needs exclude mapping), `--max-duration` resume handling, `--backup-dir`.
 - **R2-3:** Immich Recent on R2 (`--files-from0`), mirror-delete with caps.
 - **Later, not planned:** `rclone crypt`, other S3 providers, user types on R2.
@@ -210,13 +213,13 @@ Test strategy: the same layers as 0.5 (policy table tests with rejected and acce
 ## 8. Decisions needed from the product owner
 
 - **D1. Answered:** Cloudflare R2, and also a Hetzner storage account. Still open: what must it protect: only HA's backup tars, the HA config, or also Immich? (Section 1.)
-- **D2. Answered by D1:** a general S3-compatible target with provider presets (R2, Hetzner Object Storage), no free-text endpoint in the first cut.
+- **D2. Answered by D1:** a general cloud target with provider presets and no free-text endpoint in the first cut. Revised after D8: the presets are Cloudflare R2 (S3) and a Hetzner Storage Box (SFTP); a Hetzner Object Storage preset is a later one-line addition.
 - **D3.** Copy-only first (my recommendation), or mirror-delete from the start?
 - **D4. Answered:** warn when sensitive data is about to leave, as in 5.6. Still open: reword the "nothing leaves the host" rule as in 5.2; and whether any case should be blocked rather than warned (my proposal: nothing is blocked, but plaintext SMB to an Internet host and anything under `/homeassistant` need hold-to-confirm).
 - **D5.** Keep one run at a time and use a time budget with resume, or allow network uploads in parallel with local runs (a change to DECISIONS.md "Concurrency")?
 - **D7.** Downgrade stance: document "no downgrade once a cloud target exists", or bump `Config.version` and rely on the guard (5.2, Target)? My call: bump the version, as it costs one line and makes the failure explain itself.
 - **D6. Answered:** its own 0.x version (0.9.0) before the 1.0 final check. My ordering call, open to correction: archives (0.7.0), then restore (0.8.0), then this, because restore needs versioned points first and this is the most security-sensitive feature, so it benefits from the untrusted-content and warning rules the others establish. Restore from the cloud is part of this version.
-- **D8.** Which Hetzner product: Object Storage (S3), Storage Box, or both? Storage Box over SMB may already work today (5.5).
+- **D8. Answered (2026-12-07):** a Hetzner **Storage Box**. First cut: SFTP through rclone; SMB with `seal` is checked in `release-0-6`; rsync over SSH only if S7 shows SFTP is too slow or limited.
 
 ## Sources opened on 2026-12-07
 
