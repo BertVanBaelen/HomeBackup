@@ -4,7 +4,7 @@ A Home Assistant add-on that backs up Home Assistant, Immich and media to USB dr
 
 [![Add repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FBertVanBaelen%2FHomeBackup)
 
-Status: **0.5.0**. Items run for real with rsync (Generic and Immich), on schedules, with hooks, your own backup types and an overlap check. What changed per version: [CHANGELOG](homebackup/CHANGELOG.md); how to use it: [DOCS](homebackup/DOCS.md). This version is tested by unit tests only; the checks on a real Home Assistant are the 0.6.0 work ([docs/VERIFICATION.md](docs/VERIFICATION.md)). See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
+Status: **0.6.0**. Items run for real with rsync (Generic and Immich), on schedules, with hooks, your own backup types and an overlap check, and each item shows up in Home Assistant as sensors. What changed per version: [CHANGELOG](homebackup/CHANGELOG.md); how to use it: [DOCS](homebackup/DOCS.md). This version is tested by unit tests, an accessibility matrix and CI; the checks on a real Home Assistant are still being done ([docs/VERIFICATION.md](docs/VERIFICATION.md)). See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Layout
 | Path | What |
