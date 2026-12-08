@@ -1,0 +1,137 @@
+# HomeBackup config. Edit by hand if you like, then use Settings > Check again.
+version: 1
+settings:
+  hook_success: script.backup_ok
+  hook_warning: script.backup_warn
+  hook_failure: script.backup_failed
+  overdue_days: 7
+  keep_runs: 30
+  keep_days: 90
+  language: auto
+  log_level: info
+targets:
+- id: tg1
+  name: usb-stick
+  kind: drive
+  filesystem: exfat
+  find_by: uuid
+  ident: 3E4F-91AB
+  protocol: null
+  host: null
+  share: null
+  username: null
+  mount_options: ''
+  rsync_flags: -rt --no-perms --no-owner --no-group --modify-window=2
+  min_free_bytes: 10737418240
+- id: tg2
+  name: usb-archive
+  kind: drive
+  filesystem: ext4
+  find_by: label
+  ident: HB-ARCHIVE
+  protocol: null
+  host: null
+  share: null
+  username: null
+  mount_options: ''
+  rsync_flags: -a
+  min_free_bytes: 10737418240
+- id: tg3
+  name: nas-backup
+  kind: share
+  filesystem: null
+  find_by: null
+  ident: null
+  protocol: smb
+  host: nas.local
+  share: backup
+  username: homebackup
+  mount_options: ''
+  rsync_flags: -rt --no-perms --no-owner --no-group
+  min_free_bytes: 10737418240
+items:
+- id: it1
+  name: ha-backups
+  enabled: true
+  type: rsync
+  source: /backup
+  target_id: tg2
+  target_path: ha-backups
+  immich_mode: null
+  window: null
+  window_unit: null
+  include_thumbs: false
+  delete: false
+  schedule: 0 4 * * 0
+  hooks:
+    on_success: null
+    on_warning: null
+    on_failure: null
+- id: it2
+  name: music-to-nas
+  enabled: true
+  type: rsync
+  source: /media/music
+  target_id: tg3
+  target_path: music
+  immich_mode: null
+  window: null
+  window_unit: null
+  include_thumbs: false
+  delete: false
+  schedule: 0 14 * * *
+  hooks:
+    on_success: null
+    on_warning: null
+    on_failure: null
+- id: it3
+  name: immich-full-monthly
+  enabled: true
+  type: immich
+  source: /media/immich
+  target_id: tg1
+  target_path: immich
+  immich_mode: full
+  window: null
+  window_unit: null
+  include_thumbs: false
+  delete: true
+  schedule: 0 5 1 * *
+  hooks:
+    on_success: null
+    on_warning: null
+    on_failure: null
+- id: it4
+  name: immich-recent
+  enabled: true
+  type: immich
+  source: /media/immich
+  target_id: tg1
+  target_path: immich-recent
+  immich_mode: recent
+  window: 2
+  window_unit: months
+  include_thumbs: false
+  delete: false
+  schedule: 0 3 * * *
+  hooks:
+    on_success: null
+    on_warning: null
+    on_failure: script.backup_failed
+- id: it5
+  name: ha-config
+  enabled: true
+  type: rsync
+  source: /homeassistant
+  target_id: tg3
+  target_path: homeassistant
+  immich_mode: null
+  window: null
+  window_unit: null
+  include_thumbs: false
+  delete: false
+  schedule: 30 1 * * *
+  hooks:
+    on_success: null
+    on_warning: null
+    on_failure: null

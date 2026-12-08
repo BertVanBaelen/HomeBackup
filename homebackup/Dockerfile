@@ -20,6 +20,10 @@ COPY backend/homebackup ./homebackup
 RUN pip install --no-cache-dir .
 COPY --from=ui /ui/dist ./static
 COPY TYPES_AUTHORING.md ./TYPES_AUTHORING.md
+# the add-on version, supplied by the Supervisor's build (from config.yaml) and by the builder; main.py reads it.
+# Declared late so a new version does not invalidate the cached layers above.
+ARG BUILD_VERSION
+ENV BUILD_VERSION=${BUILD_VERSION}
 ENV HOMEBACKUP_STATIC=/app/static HOMEBACKUP_AUTHORING_DOC=/app/TYPES_AUTHORING.md
 # with-contenv: s6-overlay hands the container env (SUPERVISOR_TOKEN, HOMEBACKUP_STATIC) to the process
 CMD ["/usr/bin/with-contenv", "python3", "-m", "uvicorn", "homebackup.main:app_factory", "--factory", "--host", "0.0.0.0", "--port", "8099"]

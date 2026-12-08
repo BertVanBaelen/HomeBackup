@@ -30,6 +30,20 @@ Back up Home Assistant, Immich and media folders to USB drives and network share
 - Generic rsync items run for real when you start them (**Run now** or **Dry run**). See the [roadmap](https://github.com/BertVanBaelen/HomeBackup/blob/main/docs/ROADMAP.md).
 - Sources are mounted read-only: `/homeassistant`, `/backup`, `/media`, `/share`.
 
+## Run history and logs
+
+- **Retention.** After every run HomeBackup keeps, per item, the newest **30 runs** (*Keep runs*) and removes runs older than **90 days** (*Keep days*); whichever limit is reached first removes a run, together with its run log. A run that is still running is never removed. Both limits are in Settings.
+- **Log level.** *Log level* in Settings (info, warning or debug) sets what HomeBackup writes to the add-on's log (Settings › Add-ons › HomeBackup › Log). It applies as soon as you save, without a restart. At debug every run's log lines are written there too. The run log in Run details is always complete, at every level. No level writes a share password or the Supervisor token.
+
+## Upgrades, downgrades and backups
+
+- **What a Home Assistant backup of this add-on contains.** Both of its folders:
+  - the **config folder** (`/addon_configs/<slug>/`): `homebackup.yaml` with your items, targets and settings, and your own types in `types/`;
+  - the **private data folder** (`/data`): the **share credentials** (`secrets/`, the passwords of your SMB shares), the **run history** (`history.db` and the run logs in `logs/`) and your type approvals.
+- **Home Assistant backups are encrypted by default.** Because a backup holds your share passwords, keep that encryption on and keep the backup's encryption key safe.
+- **Upgrading** keeps all of this: a config file written by any released version (0.3.0 onward) loads unchanged and is only rewritten when you save.
+- **Downgrading.** From 0.6.0 on, a version that finds a `homebackup.yaml` written by a newer HomeBackup (a higher `version` in the file) refuses it: it does not load it, runs with an empty configuration (nothing runs, no schedule fires), refuses every save and never overwrites the file. Settings shows that a newer HomeBackup wrote it, with the file's config version and the highest one this version reads. Install the newer version again, or restore the backup made before the upgrade. Versions 0.5.0 and older do not have this guard: they load a newer file, silently drop the settings they do not know and erase them on their next save.
+
 ## Why the add-on needs privileges
 
 HomeBackup mounts your USB drives (found by UUID or label) and SMB/NFS shares itself, under `/mnt/hb/` inside the add-on. Mounting needs `SYS_ADMIN`, access to the block devices (`full_access`, `udev`), and AppArmor turned off. This lowers the add-on's security rating. HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync` and `find`, never through a shell, and it never writes to a source. Share passwords are stored in the add-on's private `/data` folder, never in `homebackup.yaml` or a log.

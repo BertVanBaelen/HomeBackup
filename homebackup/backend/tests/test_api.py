@@ -1,4 +1,5 @@
 import time
+from pathlib import Path
 
 
 def by_name(rows):
@@ -214,3 +215,42 @@ def test_item_with_unapproved_type_cannot_run(client, store, tmp_path):
     chk = store.check_item(item)
     assert any(c.message.code == "type_not_approved" for c in chk.checks)
     assert store.plan_for(item).error.code == "type_not_approved"
+
+
+USB = {"id": "tg1", "name": "usb-stick", "kind": "drive", "find_by": "uuid", "ident": "3E4F-91AB",
+       "filesystem": "exfat", "rsync_flags": "-rt", "min_free_bytes": 0}
+
+
+def test_target_test_never_uses_the_saved_target_mount_point(client, store):
+    assert client.post("/api/v1/targets/test", json=USB).json()["ok"] is True
+    mount = next(c for c in store.exec.calls if c[0] == "mount")
+    assert mount[-1] != str(store.mount_root.as_posix() + "/tg1") and "/test-" in mount[-1]
+    assert store.exec.calls[-1] == ["umount", mount[-1]] and not Path(mount[-1]).exists()
+
+
+def test_target_test_of_a_saved_share_uses_its_saved_password(client, store):
+    client.post("/api/v1/targets/test", json={"id": "tg3", "name": "nas-backup", "kind": "share", "protocol": "smb",
+                                              "host": "nas.local", "share": "backup", "username": "homebackup",
+                                              "rsync_flags": "-rt", "min_free_bytes": 0})
+    mount = next(c for c in store.exec.calls if c[0] == "mount")
+    assert f"credentials={store.cfg.cred_path('tg3')}" in mount[mount.index("-o") + 1]
+    assert "/test-" in mount[-1]
+
+
+def test_target_test_reports_a_failed_unmount(client, store):
+    store.exec.exit_codes["umount"] = 32
+    r = client.post("/api/v1/targets/test", json=USB).json()
+    assert r["ok"] is False and r["problem"] == {"code": "umount_failed", "params": {"exit_code": 32}}
+    assert Path(next(c for c in store.exec.calls if c[0] == "mount")[-1]).is_dir()  # maybe still mounted: kept
+
+
+def test_target_test_is_refused_while_a_run_uses_or_queued_that_target(client, store):
+    store.runner.queue.append(("it3", "manual"))  # it3 backs up to tg1
+    r = client.post("/api/v1/targets/test", json=USB)
+    assert r.status_code == 409 and r.json()["detail"] == {"code": "target_busy", "params": {"target": "usb-stick"}}
+    assert store.exec.calls == []
+    store.runner.queue.clear()
+    store.runner.current_item = "it3"  # popped by the worker, not yet reported as current
+    assert client.post("/api/v1/targets/test", json=USB).status_code == 409
+    store.runner.current_item = None
+    assert client.post("/api/v1/targets/test", json={**USB, "id": "", "name": "new"}).status_code == 200

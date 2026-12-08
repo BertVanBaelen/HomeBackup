@@ -5,9 +5,11 @@ import uuid
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from .models import Item, Settings, Target
+from .models import Item, Message, Settings, Target
+
+SCHEMA_VERSION = 1  # bump on every schema change (test_upgrade checks it against a snapshot)
 
 
 class ConfigInvalid(Exception):
@@ -15,7 +17,7 @@ class ConfigInvalid(Exception):
 
 
 class Config(BaseModel):
-    version: int = 1
+    version: int = Field(SCHEMA_VERSION, ge=1, le=SCHEMA_VERSION)
     settings: Settings = Settings()
     targets: list[Target] = []
     items: list[Item] = []
@@ -27,14 +29,21 @@ class ConfigFile:
         self.secrets_dir = secrets_dir
         self.config = Config()
         self.error: str | None = None
+        self.message: Message | None = None  # set when the error has a translatable reason
 
     def load(self) -> bool:
-        """Read the file. An invalid file keeps the last good config and records the error."""
+        """Read the file. An invalid file keeps the last good config (at start-up: an empty one) and records the error."""
+        self.message = None
         if not self.path.exists():
             self.error = None
             return True
         try:
             data = yaml.safe_load(self.path.read_text(encoding="utf-8")) or {}
+            found = data.get("version") if isinstance(data, dict) else None
+            if type(found) is int and found > SCHEMA_VERSION:  # written by a newer HomeBackup: never load or overwrite
+                self.message = Message(code="config_newer", params={"found": found, "supported": SCHEMA_VERSION})
+                raise ValueError(f"written by a newer HomeBackup (config version {found}; "
+                                 f"this version reads up to {SCHEMA_VERSION})")
             cfg = Config.model_validate(data)
             _check_refs(cfg)
         except (yaml.YAMLError, ValidationError, ValueError) as e:
@@ -46,12 +55,17 @@ class ConfigFile:
         self.config, self.error = cfg, None
         return True
 
-    def save(self):
+    def check_writable(self):
+        """Call before changing the config in memory: a refused save must not leave unsaved changes running."""
         if self.error:
             raise ConfigInvalid(self.error)
+
+    def save(self):
+        self.check_writable()
         _check_refs(self.config)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = self.config.model_dump(mode="json", exclude={"settings": {"time_zone"}})
+        data["version"] = SCHEMA_VERSION  # what this code writes, whatever the file said: the downgrade guard relies on it
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text("# HomeBackup config. Edit by hand if you like, then use Settings > Check again.\n"
                        + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
@@ -65,11 +79,19 @@ class ConfigFile:
         return self.cred_path(target_id).exists()
 
     def set_password(self, target: Target, password: str):
-        """Writes a mount.cifs credentials file, readable by the add-on only."""
+        """Writes a mount.cifs credentials file, readable by the add-on only: created 0600 under a temporary name
+        (never written first and chmodded later), then renamed over the old one."""
         self.secrets_dir.mkdir(parents=True, exist_ok=True)
         p = self.cred_path(target.id)
-        p.write_text(f"username={target.username or ''}\npassword={password}\n", encoding="utf-8")
-        os.chmod(p, 0o600)
+        tmp = p.with_name(f".{p.name}.{uuid.uuid4().hex}.tmp")
+        fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f"username={target.username or ''}\npassword={password}\n")
+            os.replace(tmp, p)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def delete_password(self, target_id: str):
         self.cred_path(target_id).unlink(missing_ok=True)

@@ -1,5 +1,6 @@
 """Run history in SQLite (one row per run, details as JSON) and one log file per run."""
 
+import logging
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -7,10 +8,13 @@ from pathlib import Path
 
 from .models import LogLine, Message, RunDetail, RunSummary
 
+_log = logging.getLogger(__name__)
 STATUSES = ("success", "warning", "failure", "running")
 
 
 class History:
+    SCHEMA_VERSION = 1  # stored as PRAGMA user_version; a database from before 0.6.0 has 0 and the same table
+
     def __init__(self, db: Path, logs: Path):
         db.parent.mkdir(parents=True, exist_ok=True)
         logs.mkdir(parents=True, exist_ok=True)
@@ -22,6 +26,8 @@ class History:
             id text primary key, item_id text not null, status text not null, trigger text not null,
             ts real not null, data text not null)""")
         self.con.execute("create index if not exists runs_item_ts on runs (item_id, ts)")
+        if self.con.execute("pragma user_version").fetchone()[0] == 0:  # never lower a newer stamp
+            self.con.execute(f"pragma user_version = {self.SCHEMA_VERSION}")
         self.con.commit()
 
     def save(self, run: RunDetail):
@@ -63,6 +69,8 @@ class History:
 
     # --- logs ----------------------------------------------------------------------------
     def log(self, run_id: str, level: str, msg: str, t: datetime):
+        """The run log is complete at every log level; at debug it is also mirrored to the add-on log."""
+        _log.debug("%s %s %s", run_id, level, msg)
         with open(self.logs / f"{run_id}.log", "a", encoding="utf-8") as f:
             f.write(f"{t.isoformat()}\t{level}\t{msg.replace(chr(10), ' ')}\n")
 
