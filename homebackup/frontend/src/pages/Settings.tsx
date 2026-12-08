@@ -130,7 +130,7 @@ export function Settings() {
                           items: t('settings.n_items', { count: config.items }),
                           targets: t('settings.n_targets', { count: config.targets }),
                         })
-                        : config.error}
+                        : config.message ? msg(config.message) : config.error}
                     </span>
                   </span>
                   <button type="button" onClick={() => check.mutate()} disabled={check.isPending} className={GHOST}>

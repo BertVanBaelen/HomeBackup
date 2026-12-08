@@ -486,6 +486,7 @@ export interface components {
             targets: number;
             /** Error */
             error?: string | null;
+            message?: components["schemas"]["Message"] | null;
         };
         /** Device */
         Device: {
@@ -866,6 +867,8 @@ export interface components {
             n: number;
             /** Origin */
             origin: string;
+            /** Role */
+            role?: "mount" | "umount" | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**
@@ -888,6 +891,8 @@ export interface components {
             n: number;
             /** Origin */
             origin: string;
+            /** Role */
+            role?: "mount" | "umount" | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**

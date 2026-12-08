@@ -116,3 +116,17 @@ describe('first-run guide', () => {
     expect(screen.queryByRole('region', { name: 'Set up your first backup' })).not.toBeInTheDocument()
   })
 })
+
+test('a config file that cannot be used is announced on top of the dashboard', async () => {
+  mockApi({ config: { path: '/config/homebackup.yaml', valid: false, items: 0, targets: 0, error: 'x',
+    message: { code: 'config_newer', params: { found: 9, supported: 1 } } } })
+  renderPage(<Dashboard />)
+  expect(await screen.findByRole('alert')).toHaveTextContent(/written by a newer HomeBackup/)
+})
+
+test('a valid config file shows no alert', async () => {
+  mockApi()
+  renderPage(<Dashboard />)
+  await screen.findByRole('region', { name: 'Running now' })
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})

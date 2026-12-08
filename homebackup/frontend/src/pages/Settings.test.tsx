@@ -105,3 +105,11 @@ test.each([
   expect(screen.getByRole('button', { name: refresh })).toBeInTheDocument()
   await i18n.changeLanguage('en')
 })
+
+test('a config file from a newer version is explained in the user\'s language, not as a raw error', async () => {
+  mockApi({ config: { path: '/config/homebackup.yaml', valid: false, items: 0, targets: 0, error: 'config version 9 is newer',
+    message: { code: 'config_newer', params: { found: 9, supported: 1 } } } })
+  page()
+  expect(await screen.findByText(/written by a newer HomeBackup \(config version 9; this version reads up to 1\)/)).toBeInTheDocument()
+  expect(screen.queryByText('config version 9 is newer')).not.toBeInTheDocument()
+})

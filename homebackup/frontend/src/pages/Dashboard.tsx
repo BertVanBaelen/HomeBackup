@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import {
   type ItemView, type Progress, type Status, type TargetView,
-  useCancelRun, useItems, useRunNow, useStatus, useTargets,
+  useCancelRun, useConfigStatus, useItems, useRunNow, useStatus, useTargets,
 } from '@/api/client'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
 import { RunStrip } from '@/components/hb/RunStrip'
@@ -18,6 +18,7 @@ export function Dashboard() {
   const status = useStatus().data
   const items = useItems().data
   const targets = useTargets().data
+  const config = useConfigStatus().data
   if (!status || !items || !targets) return <p className="text-faint">{t('common.loading')}</p>
   const byId = Object.fromEntries(items.map((i) => [i.id, i]))
   // The guide stays until any item has run (a dry run counts), so an install that already backs up never sees it.
@@ -27,6 +28,12 @@ export function Dashboard() {
 
   return (
     <>
+      {config && !config.valid && (
+        <div role="alert" className="flex items-start gap-3 rounded-2xl border border-alert-line bg-alert-bg p-4 font-semibold text-alert-head">
+          <StatusIcon status="failure" size={18} className="mt-px shrink-0 text-fail" />
+          <span className="[overflow-wrap:anywhere]">{config.message ? msg(config.message) : config.error}</span>
+        </div>
+      )}
       {(status.running.length > 0 || status.attention.length > 0) && (
         <div className="flex flex-wrap gap-4">
           {status.running.map((p) => {
