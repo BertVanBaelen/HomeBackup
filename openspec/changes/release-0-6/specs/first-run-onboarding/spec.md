@@ -18,11 +18,15 @@ When no target and no item exist, the Dashboard SHALL show a short guided sequen
 - **THEN** the first step shows as done and the second as active
 
 ### Requirement: The guide never blocks
-The guide SHALL disappear once at least one item has had a real or dry run, SHALL NOT appear on an install that already has a target and an item, and SHALL NOT prevent use of any other screen.
+The guide SHALL disappear once at least one item has had a real or dry run, SHALL NOT appear on an install where an item has already run, and SHALL NOT prevent use of any other screen. A target and an item that has not run yet still show the guide, because its last step (the dry run) is the way to finish it.
 
 #### Scenario: Existing install after upgrade
-- **WHEN** a user upgrades an install that already has items
+- **WHEN** a user upgrades an install whose items have already run
 - **THEN** no guide is shown
+
+#### Scenario: Item not run yet
+- **WHEN** the user has a target and an item that has not run
+- **THEN** the first two steps show as done and the dry run as active
 
 ### Requirement: Empty states
 Every list (items, run history, targets, backup types, source folder tree) SHALL show a message that says why it is empty and offers the next action, in English and Dutch.

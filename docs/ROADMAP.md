@@ -54,7 +54,7 @@ Goal: unattended operation.
 - Overdue detection → the "Needs attention" card.
 - Hooks: call HA scripts (`script.*`) through the HA API, with the run data as variables. Defaults come from Settings and items can override them. No shell scripts.
 
-## Phase 5: Immich preset (0.5.0)
+## Phase 5: Immich preset (0.5.0) ✅
 Goal: the Immich type as designed.
 - Type folder `types/immich/` (`type.json` + `plan.py`) loaded through the same type interface as Generic rsync.
 - User types: folders dropped into `/addon_configs/<slug>/types/` load next to the built-in ones. A Refresh button reloads them, and errors are shown per type. `TYPES_AUTHORING.md` tells an AI or a person how to write `type.json` and `plan.py` (contract, allowed programs, examples).

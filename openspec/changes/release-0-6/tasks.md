@@ -100,3 +100,34 @@ The troubleshooting section, store screenshots, the 1.0.0 CHANGELOG entry and th
 - The three features are planned as 0.7.0 (archive output), 0.8.0 (restore) and 0.9.0 (cloud targets), each its own OpenSpec change, written only after the product owner has answered the questions that the analyses (`docs/superpowers/specs/2026-12-07-*-analysis.md`) still list as open.
 - The restore analysis found that Test target's shared mount point is a defect today (task 1.8); the cloud and archive analyses list hardening that overlaps tasks 3.8 and 3.9, so those tasks belong to this change.
 - Scenarios that cannot run in CI (Home Assistant restart, a screen-reader pass) are verified by hand and recorded as rows in `docs/VERIFICATION.md`; the spec scenarios that name them are manual checks.
+
+## Mapping of the 22 unticked boxes (task 3.5)
+
+Checked on 2026-12-08 against the code and tests at `HEAD`. "Ticked" means the box is now `[x]` in its own change; "mapped" means it stays open and the named task of this change closes it; "superseded" means the reason is on the box's line and it stays unticked. Where the evidence is code only (no test), the table says so.
+
+| Change | Box | Outcome | Evidence or target |
+|---|---|---|---|
+| add-ui-shell-mock-api | 1.1 | Mapped | `repository.yaml`, root `README.md` and `.gitignore` exist; `.editorconfig` is 3.2; adding the repository to a real HA is 1.1 and the linter is 2.4 |
+| add-ui-shell-mock-api | 1.2 | Superseded | `build.yaml` is deprecated and deliberately absent (`ARG BUILD_FROM` in the Dockerfile); `config.yaml`, `DOCS.md`, `CHANGELOG.md` and `translations/{en,nl}.yaml` exist; the linter run is 2.4 |
+| add-ui-shell-mock-api | 1.3 | Mapped | `icon.png` is 128x128 and `logo.png` 250x100; that the store shows them is checked in 1.1 |
+| add-ui-shell-mock-api | 1.4 | Mapped | The multi-stage `Dockerfile` exists and 0.3.2 and 0.3.3 were built and run on HA OS (CHANGELOG); the repeatable build and the answer on port 8099 are 2.5 |
+| add-ui-shell-mock-api | 1.5 | Mapped | There was no workflow; 2.1 and 2.2 add the backend and frontend jobs |
+| add-ui-shell-mock-api | 2.2 | Ticked | `frontend/src/api/openapi.json` contains `Item`, `Target`, `TargetIn`, `RunSummary`, `RunDetail`, `Step`, `StepResult`, `LogLine`, `Plan`, `Settings` and `Status` (a run is `RunSummary` and `RunDetail`) |
+| add-ui-shell-mock-api | 2.4 | Superseded | The routers and their tests exist, but a bad cron is not a 422: `POST items/check` returns `cron_invalid` as an error (`test_api.py::test_item_crud_and_check`) and the scheduler skips the item (`scheduler.py`); 422 is tested for a relative source, settings, a bad query value and hooks. Open question for the product owner: should saving an invalid cron be refused with 422? |
+| add-ui-shell-mock-api | 2.7 | Mapped | The snapshot is committed (`openapi.json`) but no test fails when it is stale; 2.3 adds the check in CI |
+| add-ui-shell-mock-api | 3.2 | Mapped | Tokens for light and dark are CSS variables mapped to shadcn in `index.css` and the fonts are imported from `@fontsource` (bundled); no test renders both palettes or watches requests: no outside request is 1.1, both themes are 6.1 |
+| add-ui-shell-mock-api | 3.5 | Ticked | `api/schema.ts` is generated from `openapi.json` (`npm run api:types`); `api/client.ts` calls relative `api/v1/...` through TanStack Query; every page test runs against a mocked `fetch` (`test/render.tsx` `mockApi`) |
+| add-ui-shell-mock-api | 3.6 | Ticked | `AppHeader.test.tsx` (tabs mark the section and navigate); `HashRouter` in `App.tsx`; the wordmark is hidden below 600 px by `hidden ... min-[600px]:flex` in `AppHeader.tsx` (code only, no test) |
+| add-ui-shell-mock-api | 3.7 | Ticked | `StatusPill`, `RunStrip` and `HoldConfirm` are components; the step list and the log are sections of `PlanPreview.tsx` and `RunDetail.tsx`, not separate components; a short click on hold-to-confirm does nothing in `Dashboard.test.tsx`, `ItemEditor.test.tsx` and `PlanPreview.test.tsx` |
+| add-ui-shell-mock-api | 5.1 | Ticked | `ItemEditor.test.tsx`: load, save, cron, browse, delete hold, new item, Immich mode, and the 422 field error |
+| add-ui-shell-mock-api | 5.2 | Ticked | `ItemEditor.test.tsx` "shows each overlap finding and says when the run is blocked", and the checks list and "Folders that will sync" in "loads an existing item" |
+| add-ui-shell-mock-api | 5.3 | Ticked | Tests for create (`POST items`), save (`PUT`), delete by hold; Cancel is a link to `/` (code only); every write invalidates all queries (`useInvalidating` in `client.ts`), which is how the dashboard reflects a save (code only) |
+| add-ui-shell-mock-api | 5.4 | Ticked | `PlanPreview.test.tsx`: steps, flag glossary, result rules, Dry run, hold for Run now, and the phone default (only the copy step open); the skipped-step style (`s.skipped` in `PlanPreview.tsx`) is code only |
+| add-ui-shell-mock-api | 6.2 | Ticked | `RunDetail.test.tsx`: result, steps, command, log, "log search filters lines and the level filters count them", a seeded failure, running run, unknown run |
+| add-ui-shell-mock-api | 7.1 | Ticked | `Targets.test.tsx`: list with status and used-by, editing a used exFAT drive with its preset and no delete, Test target, a new SMB target saved with its password, Cancel |
+| add-ui-shell-mock-api | 7.2 | Mapped | `Settings.test.tsx` covers the saved values and "cancel resets the form"; no test shows that the language switch applies (the PUT body only carries `language`): 6.6 adds it |
+| add-ui-shell-mock-api | 8.1 | Superseded | 1280 px is not a width of this project (`docs/DECISIONS.md`: 1024, 820 and 390); the browser runs are 6.1 |
+| add-ui-shell-mock-api | 8.2 | Mapped | Real install: 1.1 |
+| add-real-backups | 2.3 | Mapped | `config.yaml` has `map`, `privileged`, `full_access` and `homeassistant_api`, and the Dockerfile installs rsync, util-linux, cifs-utils and nfs-utils; only the linter run is missing: 2.4 |
+
+Totals: 10 ticked, 9 mapped, 3 superseded.
