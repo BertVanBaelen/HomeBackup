@@ -93,3 +93,24 @@ test('Cancel closes the sheet and goes back to the list', async () => {
   // (the page is still aria-hidden behind that mounted sheet)
   expect(screen.getByRole('link', { name: 'Edit usb-stick', hidden: true })).toHaveAttribute('href', '/targets/tg1')
 })
+
+test('the sheet keeps Tab inside and gives focus back to its trigger on Escape', async () => {
+  mockApi()
+  renderPage(<Targets />, { path: '/targets/:id?', url: '/targets' })
+  const edit = await screen.findByRole('link', { name: 'Edit usb-stick' })
+  await userEvent.click(edit)
+  const sheet = await screen.findByRole('dialog', { name: 'Edit target usb-stick' })
+  await waitFor(() => expect(sheet).toContainElement(document.activeElement as HTMLElement))
+
+  const save = within(sheet).getByRole('button', { name: 'Save' })
+  save.focus()
+  await userEvent.tab()
+  expect(sheet).toContainElement(document.activeElement as HTMLElement)
+
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(sheet).toHaveAttribute('data-state', 'closed'))
+  // jsdom never ends the slide-out by itself
+  sheet.dispatchEvent(Object.assign(new Event('animationend'), { animationName: getComputedStyle(sheet).animationName }))
+  await waitFor(() => expect(sheet).not.toBeInTheDocument())
+  expect(screen.getByRole('link', { name: 'Edit usb-stick' })).toHaveFocus()
+})

@@ -150,3 +150,15 @@ test('Immich: the hint is accurate and deleting is only offered in Full mode', a
   expect(screen.queryByRole('switch', { name: /Delete files on the target/ })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: /turn on/i })).toBeInTheDocument()
 })
+
+test.each([
+  ['en', 'No backup types are loaded', 'Open Settings'],
+  ['nl', 'Er zijn geen back-uptypes geladen', 'Naar Instellingen'],
+])('with no backup types the editor points to Settings (%s)', async (lng, title, link) => {
+  await i18n.changeLanguage(lng)
+  mockApi({ types: [] })
+  renderPage(<ItemEditor />, { path: '/items/new', url: '/items/new' })
+  expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: link })).toHaveAttribute('href', '/settings')
+  await i18n.changeLanguage('en')
+})

@@ -1,7 +1,9 @@
 """The one façade the API talks to: config file, run history, runner, backup types and the host."""
 
+import contextlib
 import logging
 import os
+import shutil
 import tempfile
 import time
 import uuid
@@ -15,6 +17,7 @@ from croniter import croniter
 from . import fixtures as fx
 from . import ha
 from .config import ConfigFile, new_id
+from .entities import Publisher, item_states
 from .history import History
 from .models import (
     Attention,
@@ -58,6 +61,12 @@ class BadPath(Exception):
 
 
 BROWSE_LIMIT = 500
+LOG_LEVELS = {"info": logging.INFO, "warning": logging.WARNING, "debug": logging.DEBUG}
+
+
+def apply_log_level(level: str):
+    """Settings' log level for the add-on's own log (the `homebackup` loggers); run logs are never filtered."""
+    logging.getLogger("homebackup").setLevel(LOG_LEVELS[level])
 
 
 def _prepare_types_dir(folder: Path):
@@ -80,12 +89,17 @@ class Store:
                  port_check: Callable[[str, int], Awaitable[bool]] = port_open,
                  clock: Callable[[], datetime] | None = None, time_zone: str | None = None,
                  scripts: Callable[[], list[str] | None] = ha.scripts, type_dirs: list[tuple[Path, bool]] | None = None,
-                 call_script: Callable[[str, dict], str | None] = ha.call_script, scheduler: bool = True):
+                 call_script: Callable[[str, dict], str | None] = ha.call_script, scheduler: bool = True,
+                 publish: Callable[[str, dict | None], None] = ha.set_state):
         self.data_dir = data_dir
         self.cfg = ConfigFile(config_path, data_dir / "secrets")
         self.cfg.load()
+        apply_log_level(self.cfg.config.settings.log_level)
         self.history = History(data_dir / "history.db", data_dir / "logs")
         self.history.mark_interrupted()
+        # a crash mid-run leaves that run's temp folder (the runner removes it only in `finally`); rmtree does not
+        # follow links inside it, and refuses if tmp itself is a link
+        shutil.rmtree(data_dir / "tmp", ignore_errors=True)
         self.mount_root, self.exec, self.port_check, self.list_scripts = mount_root, exec, port_check, scripts
         self.call_script, self.scheduler_enabled = call_script, scheduler
         self.tz = time_zone or ha.time_zone()
@@ -97,6 +111,7 @@ class Store:
         # the read-only source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
         self.runner = Runner(self)
+        self.publisher = Publisher(self, publish)
 
     # --- construction ----------------------------------------------------------------------
     @classmethod
@@ -122,7 +137,8 @@ class Store:
         store = cls(data, data / "homebackup.yaml", data / "mnt",
                     FakeExec(fx.DEVICES, rsync_seconds=rsync_seconds, rsync_bytes=int(45.6 * fx.GB)),
                     port_check=lambda host, port: _true(), clock=clock, time_zone="Europe/Brussels",
-                    scripts=lambda: fx.SCRIPTS, call_script=lambda entity, variables: None, scheduler=False)
+                    scripts=lambda: fx.SCRIPTS, call_script=lambda entity, variables: None, scheduler=False,
+                    publish=lambda entity, state: None)
         if fresh:
             store.cfg.config.targets, store.cfg.config.items = list(fx.TARGETS), list(fx.ITEMS)
             store.cfg.config.settings = fx.SETTINGS.model_copy()
@@ -153,21 +169,25 @@ class Store:
     def config_status(self) -> ConfigStatus:
         c = self.cfg.config
         return ConfigStatus(path=str(self.cfg.path), valid=self.cfg.error is None, items=len(c.items),
-                            targets=len(c.targets), error=self.cfg.error)
+                            targets=len(c.targets), error=self.cfg.error, message=self.cfg.message)
 
     def reload_config(self) -> ConfigStatus:
         self.cfg.load()
+        apply_log_level(self.cfg.config.settings.log_level)
         return self.config_status()
 
     def save_settings(self, s: Settings) -> Settings:
+        self.cfg.check_writable()
         self.cfg.config.settings = s
         self.cfg.save()
+        apply_log_level(s.log_level)
         return self.settings
 
     # --- items ---------------------------------------------------------------------------------
     def save_item(self, item: Item, item_id: str | None = None) -> Item:
         if item.target_id not in self.targets:
             raise KeyError(item.target_id)
+        self.cfg.check_writable()
         items = self.cfg.config.items
         if item_id is None:
             item = item.model_copy(update={"id": new_id("it")})
@@ -182,6 +202,7 @@ class Store:
     def delete_item(self, item_id: str):
         if self.runner.current and self.runner.current.item_id == item_id:
             raise InUse(item_id)
+        self.cfg.check_writable()
         self.cfg.config.items = [i for i in self.cfg.config.items if i.id != item_id]
         self.cfg.save()
 
@@ -189,15 +210,23 @@ class Store:
         return [self._view(i) for i in self.items.values()]
 
     def _view(self, item: Item) -> ItemView:
-        runs = self.history.for_item(item.id)  # newest first
-        real = [r for r in runs if r.trigger != "dry_run"]  # dry runs say nothing about the backup
-        finished = [r for r in real if r.status != "running"]
-        ok = next((r for r in finished if r.status in ("success", "warning")), None)
-        valid = croniter.is_valid(item.schedule)
-        return ItemView(**item.model_dump(),
-                        next_run=self._next_runs(item.schedule, 1)[0] if item.enabled and valid else None,
-                        last_run=runs[0] if runs else None,
+        # dry runs say nothing about the backup: they never hide the last real or good run, however many there are
+        finished = [r for r in self.history.for_item(item.id, 15, real=True) if r.status != "running"]
+        ok = self.history.newest(item.id, good=True)
+        return ItemView(**item.model_dump(), next_run=self._next_run(item),
+                        last_run=next(iter(self.history.for_item(item.id, 1)), None),
                         recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None)
+
+    def entity_states(self) -> dict[str, dict]:
+        """What Home Assistant shows for every item: entity id -> {"state", "attributes"}."""
+        out: dict[str, dict] = {}
+        for item in self.items.values():
+            out |= item_states(item, self.history.newest(item.id), self.history.newest(item.id, good=True),
+                               self._next_run(item))
+        return out
+
+    def _next_run(self, item: Item) -> datetime | None:
+        return self._next_runs(item.schedule, 1)[0] if item.enabled and croniter.is_valid(item.schedule) else None
 
     def _next_runs(self, cron: str, n: int) -> list[datetime]:
         it = croniter(cron, self.clock().astimezone(ZoneInfo(self.tz)))
@@ -249,6 +278,12 @@ class Store:
         target = self.targets[item.target_id]
         plan = build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)), dry_run,
                           self.type_ctx())
+        if plan.error is None:
+            try:  # the source as it really is: a link in /share to /data passes build_plan's path check
+                self._resolve(item.source)
+            except BadPath:
+                return Plan(steps=[], programs=plan.programs,
+                            error=Message(code="source_resolves_outside_roots", params={"source": item.source}))
         if notes and plan.error is None:
             try:
                 pre = self.preflight(item)
@@ -278,6 +313,7 @@ class Store:
 
     # --- targets -------------------------------------------------------------------------------
     def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:
+        self.cfg.check_writable()
         data = t.model_dump(exclude={"password", "id"})
         targets = self.cfg.config.targets
         if target_id is None:
@@ -295,6 +331,7 @@ class Store:
     def delete_target(self, target_id: str):
         if any(i.target_id == target_id for i in self.items.values()):
             raise InUse(target_id)
+        self.cfg.check_writable()
         self.cfg.config.targets = [t for t in self.cfg.config.targets if t.id != target_id]
         self.cfg.save()
         self.cfg.delete_password(target_id)
@@ -322,24 +359,32 @@ class Store:
                 for t in self.targets.values()]
 
     async def test_target(self, t: TargetIn) -> TargetTest:
-        """Find, mount read/write, write a probe file, check free space, and always unmount."""
-        # a typed (unsaved) password goes in a temporary credentials file, never over the saved one
-        temp = bool(t.password) or not t.id
-        probe = Target(**t.model_dump(exclude={"password", "id"}), id=f"test-{uuid.uuid4().hex[:6]}" if temp else t.id)
+        """Find, mount read/write at a mount point of its own, write a probe file, check free space, always unmount.
+        Raises InUse while a run uses or has queued this target: refused, not queued."""
+        if t.id and any(self.items[i].target_id == t.id for i in self.runner.busy() if i in self.items):
+            raise InUse(t.id)
+        # never the saved target's mount point (a run may use it at any moment); a typed (unsaved) password goes in a
+        # temporary credentials file, never over the saved one
+        probe = Target(**t.model_dump(exclude={"password", "id"}), id=f"test-{uuid.uuid4().hex[:6]}")
         if t.password:
             self.cfg.set_password(probe, t.password)
+        cred = self.cfg.cred_path(t.id if t.id and not t.password else probe.id)
         mp = mountpoint(self.mount_root, probe)
         sink: list[str] = []
         device, mounted = None, False
-        try:
+
+        async def probe_it() -> TargetTest:
+            nonlocal device, mounted
             if probe.kind == "drive":
                 code = await self.exec(["blkid", "-U" if probe.find_by == "uuid" else "-L", probe.ident or ""], sink.append)
                 if code != 0 or not sink:
                     return TargetTest(ok=False, problem=Message(code="drive_not_found"))
                 device = sink[-1].strip()
             dummy = Item(id="test", name="test", source="/media", target_id=probe.id, target_path="x", schedule="0 0 * * *")
-            mount = self.plan_for_target(dummy, probe).steps
-            argv = next(s.argv for s in mount if s.argv[:1] == ["mount"])
+            plan = self.plan_for_target(dummy, probe, str(cred))
+            if plan.error:  # e.g. rsync flags the policy refuses: say so instead of failing with a 500
+                return TargetTest(ok=False, device=device, problem=plan.error)
+            argv = next(s.argv for s in plan.steps if s.role == "mount")
             Path(mp).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point
             if await self.exec([device if a == "{device}" else a for a in argv], sink.append) != 0:
                 return TargetTest(ok=False, device=device, problem=Message(code="mount_failed", params={"target": probe.name}))
@@ -356,14 +401,25 @@ class Store:
             if t.id:
                 self.last_free[t.id] = free
             return TargetTest(ok=True, device=device, free_bytes=free)
+
+        umount = 0
+        try:
+            result = await probe_it()
         finally:
             if mounted:
-                await self.exec(["umount", mp], sink.append)
-            if temp:
+                umount = await self.exec(["umount", mp], sink.append)
+            if umount == 0:  # an empty folder now; never removed while something may still be mounted on it
+                with contextlib.suppress(OSError):
+                    Path(mp).rmdir()
+            if t.password:
                 self.cfg.delete_password(probe.id)
+        if umount != 0 and result.problem is None:  # the first problem is the one reported, as in a run
+            return TargetTest(ok=False, device=device,
+                              problem=Message(code="umount_failed", params={"exit_code": umount}))
+        return result
 
-    def plan_for_target(self, item: Item, target: Target) -> Plan:
-        return build_plan(item, target, self.types, self.mount_root, str(self.cfg.cred_path(target.id)))
+    def plan_for_target(self, item: Item, target: Target, cred: str) -> Plan:
+        return build_plan(item, target, self.types, self.mount_root, cred)
 
     # --- source browser ------------------------------------------------------------------------
     def _resolve(self, path: str) -> Path:
@@ -433,7 +489,7 @@ class Store:
             # overdue = the first scheduled run after the last good one is more than overdue_days late
             due = croniter(v.schedule, v.last_success).get_next(datetime)
             if (now - due).days >= self.settings.overdue_days:
-                last = next(r for r in self.history.for_item(v.id) if r.status != "running" and r.trigger != "dry_run")
+                last = self.history.newest(v.id)  # exists: the last good run is finished and real
                 attention.append(Attention(item_id=v.id, days_since_success=(now - v.last_success).days, last_run=last))
         r = self.runner
         return Status(now=now, time_zone=self.tz, queue=[i for i, _ in r.queue],

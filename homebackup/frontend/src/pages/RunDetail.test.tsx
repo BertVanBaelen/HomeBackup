@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { RunWithLog } from '@/api/client'
 import i18n from '@/i18n'
@@ -75,4 +75,16 @@ test('an unknown run says so and links back to History', async () => {
   at('nope')
   expect(await screen.findByText('This run does not exist (anymore)')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Back to History' })).toHaveAttribute('href', '/history')
+})
+
+test('when the watched run ends, the live region says how it ended', async () => {
+  const id = api._running_run_id as string
+  const running = api[`runs/${id}`] as RunWithLog
+  const overrides: Record<string, unknown> = {}
+  mockApi(overrides)
+  at(id)
+  const live = await screen.findByRole('status', { name: '' })
+  expect(live).toHaveTextContent('')
+  overrides[`runs/${id}`] = { ...running, run: { ...running.run, status: 'success', ended: running.run.started } }
+  await waitFor(() => expect(live).toHaveTextContent('The run has finished: Success'), { timeout: 4000 })
 })

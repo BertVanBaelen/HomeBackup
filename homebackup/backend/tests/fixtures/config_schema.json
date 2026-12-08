@@ -1,0 +1,426 @@
+{
+ "version": 1,
+ "schema": {
+  "$defs": {
+   "Hooks": {
+    "properties": {
+     "on_success": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "On Success"
+     },
+     "on_warning": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "On Warning"
+     },
+     "on_failure": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "On Failure"
+     }
+    },
+    "title": "Hooks",
+    "type": "object"
+   },
+   "Item": {
+    "properties": {
+     "id": {
+      "default": "",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "type": {
+      "default": "rsync",
+      "title": "Type",
+      "type": "string"
+     },
+     "source": {
+      "pattern": "^/",
+      "title": "Source",
+      "type": "string"
+     },
+     "target_id": {
+      "title": "Target Id",
+      "type": "string"
+     },
+     "target_path": {
+      "minLength": 1,
+      "title": "Target Path",
+      "type": "string"
+     },
+     "immich_mode": {
+      "anyOf": [
+       {
+        "enum": [
+         "recent",
+         "full"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Immich Mode"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Window"
+     },
+     "window_unit": {
+      "anyOf": [
+       {
+        "enum": [
+         "months",
+         "days"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Window Unit"
+     },
+     "include_thumbs": {
+      "default": false,
+      "title": "Include Thumbs",
+      "type": "boolean"
+     },
+     "delete": {
+      "default": false,
+      "title": "Delete",
+      "type": "boolean"
+     },
+     "schedule": {
+      "title": "Schedule",
+      "type": "string"
+     },
+     "hooks": {
+      "$ref": "#/$defs/Hooks",
+      "default": {
+       "on_success": null,
+       "on_warning": null,
+       "on_failure": null
+      }
+     }
+    },
+    "required": [
+     "name",
+     "source",
+     "target_id",
+     "target_path",
+     "schedule"
+    ],
+    "title": "Item",
+    "type": "object"
+   },
+   "Settings": {
+    "properties": {
+     "hook_success": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hook Success"
+     },
+     "hook_warning": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hook Warning"
+     },
+     "hook_failure": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hook Failure"
+     },
+     "overdue_days": {
+      "default": 7,
+      "minimum": 1,
+      "title": "Overdue Days",
+      "type": "integer"
+     },
+     "keep_runs": {
+      "default": 30,
+      "minimum": 1,
+      "title": "Keep Runs",
+      "type": "integer"
+     },
+     "keep_days": {
+      "default": 90,
+      "minimum": 1,
+      "title": "Keep Days",
+      "type": "integer"
+     },
+     "language": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "en",
+       "nl"
+      ],
+      "title": "Language",
+      "type": "string"
+     },
+     "time_zone": {
+      "default": "UTC",
+      "title": "Time Zone",
+      "type": "string"
+     },
+     "log_level": {
+      "default": "info",
+      "enum": [
+       "info",
+       "warning",
+       "debug"
+      ],
+      "title": "Log Level",
+      "type": "string"
+     }
+    },
+    "title": "Settings",
+    "type": "object"
+   },
+   "Target": {
+    "properties": {
+     "id": {
+      "default": "",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "drive",
+       "share"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "filesystem": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Filesystem"
+     },
+     "find_by": {
+      "anyOf": [
+       {
+        "enum": [
+         "uuid",
+         "label"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Find By"
+     },
+     "ident": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ident"
+     },
+     "protocol": {
+      "anyOf": [
+       {
+        "enum": [
+         "smb",
+         "nfs"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Protocol"
+     },
+     "host": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Host"
+     },
+     "share": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Share"
+     },
+     "username": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Username"
+     },
+     "mount_options": {
+      "default": "",
+      "title": "Mount Options",
+      "type": "string"
+     },
+     "rsync_flags": {
+      "title": "Rsync Flags",
+      "type": "string"
+     },
+     "min_free_bytes": {
+      "minimum": 0,
+      "title": "Min Free Bytes",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "kind",
+     "rsync_flags",
+     "min_free_bytes"
+    ],
+    "title": "Target",
+    "type": "object"
+   }
+  },
+  "properties": {
+   "version": {
+    "default": 1,
+    "maximum": 1,
+    "minimum": 1,
+    "title": "Version",
+    "type": "integer"
+   },
+   "settings": {
+    "$ref": "#/$defs/Settings",
+    "default": {
+     "hook_success": null,
+     "hook_warning": null,
+     "hook_failure": null,
+     "overdue_days": 7,
+     "keep_runs": 30,
+     "keep_days": 90,
+     "language": "auto",
+     "time_zone": "UTC",
+     "log_level": "info"
+    }
+   },
+   "targets": {
+    "default": [],
+    "items": {
+     "$ref": "#/$defs/Target"
+    },
+    "title": "Targets",
+    "type": "array"
+   },
+   "items": {
+    "default": [],
+    "items": {
+     "$ref": "#/$defs/Item"
+    },
+    "title": "Items",
+    "type": "array"
+   }
+  },
+  "title": "Config",
+  "type": "object"
+ }
+}

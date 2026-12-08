@@ -1,9 +1,9 @@
-import { Play, Plus, Square } from 'lucide-react'
+import { Check, Play, Plus, Square } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import {
   type ItemView, type Progress, type Status, type TargetView,
-  useCancelRun, useItems, useRunNow, useStatus, useTargets,
+  useCancelRun, useConfigStatus, useItems, useRunNow, useStatus, useTargets,
 } from '@/api/client'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
 import { RunStrip } from '@/components/hb/RunStrip'
@@ -18,13 +18,22 @@ export function Dashboard() {
   const status = useStatus().data
   const items = useItems().data
   const targets = useTargets().data
+  const config = useConfigStatus().data
   if (!status || !items || !targets) return <p className="text-faint">{t('common.loading')}</p>
   const byId = Object.fromEntries(items.map((i) => [i.id, i]))
+  // The guide stays until any item has run (a dry run counts), so an install that already backs up never sees it.
+  const firstRun = !items.some((i) => i.last_run)
   const route = (i: ItemView) =>
     `${i.source} → ${targets.find((x: TargetView) => x.id === i.target_id)?.name ?? '?'}/${i.target_path}`
 
   return (
     <>
+      {config && !config.valid && (
+        <div role="alert" className="flex items-start gap-3 rounded-2xl border border-alert-line bg-alert-bg p-4 font-semibold text-alert-head">
+          <StatusIcon status="failure" size={18} className="mt-px shrink-0 text-fail" />
+          <span className="[overflow-wrap:anywhere]">{config.message ? msg(config.message) : config.error}</span>
+        </div>
+      )}
       {(status.running.length > 0 || status.attention.length > 0) && (
         <div className="flex flex-wrap gap-4">
           {status.running.map((p) => {
@@ -68,7 +77,8 @@ export function Dashboard() {
             {t('dashboard.new_item')}
           </Link>
         </div>
-        <div className="overflow-hidden rounded-2xl border border-line bg-panel">
+        {firstRun && <FirstRunGuide items={items} targets={targets} />}
+        {items.length > 0 && <div className="overflow-hidden rounded-2xl border border-line bg-panel">
           <div aria-hidden className={`${GRID} hidden border-b border-line px-5 py-3 text-xs font-semibold tracking-[0.04em] text-faint uppercase lg:grid`}>
             <span>{t('dashboard.col_item')}</span>
             <span>{t('dashboard.col_runs')}</span>
@@ -79,9 +89,46 @@ export function Dashboard() {
           <ul className="m-0 flex list-none flex-col gap-px bg-line p-0">
             {items.map((it) => <ItemRow key={it.id} it={it} route={route(it)} status={status} />)}
           </ul>
-        </div>
+        </div>}
       </section>
     </>
+  )
+}
+
+/** Three steps from an empty install to a first checked backup; every step links to where it is done. */
+function FirstRunGuide({ items, targets }: { items: ItemView[]; targets: TargetView[] }) {
+  const { t } = useTranslation()
+  const steps = [
+    { key: 'target', to: '/targets/new', done: targets.length > 0 },
+    { key: 'item', to: '/items/new', done: items.length > 0 },
+    { key: 'dry_run', to: items[0] ? `/items/${items[0].id}` : '/items/new', done: false },
+  ]
+  const active = steps.findIndex((s) => !s.done)
+  return (
+    <section aria-labelledby="d-guide-h" className="flex flex-col gap-4 rounded-2xl border border-line bg-panel p-6">
+      <div className="flex flex-col gap-1">
+        <h2 id="d-guide-h" className="m-0 font-heading text-lg font-semibold">{t('guide.title')}</h2>
+        <p className="m-0 text-faint">{t(items.length ? 'guide.intro' : 'guide.intro_empty')}</p>
+      </div>
+      <ol aria-labelledby="d-guide-h" className="m-0 flex list-none flex-col gap-3 p-0">
+        {steps.map((s, i) => (
+          <li key={s.key} aria-current={i === active ? 'step' : undefined} className="flex items-start gap-3">
+            <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold ${
+              s.done ? 'bg-ok-bg text-ok' : i === active ? 'bg-brand text-white' : 'border border-line2 text-faint'}`}>
+              {s.done ? <Check className="size-4" /> : i + 1}
+            </span>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="flex flex-wrap items-center gap-x-2">
+                <Link to={s.to} className="inline-flex min-h-6 items-center font-semibold text-accent-ink">{t(`guide.${s.key}`)}</Link>
+                {s.done && <span className="text-[13px] font-semibold text-ok">{t('guide.done')}</span>}
+                {i === active && <span className="text-[13px] font-semibold text-soft">{t('guide.next')}</span>}
+              </span>
+              <span className="text-faint">{t(`guide.${s.key}_hint`)}</span>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 
@@ -124,7 +171,7 @@ function RunningCard({ p, item, route, status }: { p: Progress; item: ItemView; 
         <Link to={`/runs/${p.run_id}`} className={`${pill} bg-white text-[#14532d]`}>{t('dashboard.live_log')}</Link>
         <HoldConfirm label={t('dashboard.cancel')} completeLabel={t('dashboard.cancelled')} icon={Square}
           onConfirm={() => cancel.mutate(p.run_id)}
-          className="border-white/70 bg-transparent px-[18px] text-white hover:bg-white/10 data-complete:border-white data-complete:bg-white data-complete:text-brand" />
+          className="border-white/70 bg-transparent px-[18px] text-white hover:bg-white/10 dark:border-white/70 dark:bg-transparent dark:text-white dark:hover:bg-white/10 data-complete:border-white data-complete:bg-white data-complete:text-brand dark:data-complete:border-white dark:data-complete:bg-white dark:data-complete:text-brand" />
         {status.queue.length > 0 && (
           <span className="text-[13px] text-[#d6efdd]">{t('dashboard.queued_n', { count: status.queue.length })}</span>
         )}

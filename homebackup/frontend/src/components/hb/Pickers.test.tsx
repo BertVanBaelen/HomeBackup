@@ -53,3 +53,19 @@ test('folder tree opens folders lazily, shows files and selects folders only', a
   await userEvent.click(screen.getByRole('button', { name: 'Open homeassistant' }))
   expect(await screen.findByText('configuration.yaml')).toBeInTheDocument() // files are listed, not selectable
 })
+
+test.each([
+  ['en', 'No source folders are visible to HomeBackup. Type the path in the field instead, or check which folders the add-on may read.'],
+  ['nl', 'HomeBackup ziet geen bronmappen. Typ het pad in het veld, of kijk na welke mappen de add-on mag lezen.'],
+])('with no source folders the tree says what to do instead (%s)', async (lng, text) => {
+  await i18n.changeLanguage(lng)
+  mockApi({ browse: { path: null, parent: null, entries: [], truncated: false } })
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <FolderTree selected="" onSelect={() => {}} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(text)).toBeInTheDocument()
+  expect(screen.queryByRole('tree')).not.toBeInTheDocument()
+  await i18n.changeLanguage('en')
+})

@@ -1,16 +1,25 @@
 """Run history in SQLite (one row per run, details as JSON) and one log file per run."""
 
+import json
+import logging
 import sqlite3
 import threading
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from .models import LogLine, Message, RunDetail, RunSummary
 
+_log = logging.getLogger(__name__)
 STATUSES = ("success", "warning", "failure", "running")
+_NOT_DRY = "trigger != 'dry_run'"  # SQL: a real run
+_REAL = "status != 'running'"  # SQL: a finished run
+_GOOD = "status in ('success', 'warning')"
 
 
 class History:
+    SCHEMA_VERSION = 1  # stored as PRAGMA user_version; a database from before 0.6.0 has 0 and the same table
+
     def __init__(self, db: Path, logs: Path):
         db.parent.mkdir(parents=True, exist_ok=True)
         logs.mkdir(parents=True, exist_ok=True)
@@ -22,6 +31,8 @@ class History:
             id text primary key, item_id text not null, status text not null, trigger text not null,
             ts real not null, data text not null)""")
         self.con.execute("create index if not exists runs_item_ts on runs (item_id, ts)")
+        if self.con.execute("pragma user_version").fetchone()[0] == 0:  # never lower a newer stamp
+            self.con.execute(f"pragma user_version = {self.SCHEMA_VERSION}")
         self.con.commit()
 
     def save(self, run: RunDetail):
@@ -47,11 +58,20 @@ class History:
                                     [*args, limit, offset]).fetchall()
             return [RunSummary.model_validate_json(r[0]) for r in rows], total, counts
 
-    def for_item(self, item_id: str, limit: int = 50) -> list[RunSummary]:
+    def for_item(self, item_id: str, limit: int = 50, real: bool = False) -> list[RunSummary]:
+        """The item's newest runs, newest first; with `real` dry runs are left out before the limit applies."""
         with self.lock:
-            rows = self.con.execute("select data from runs where item_id = ? order by ts desc limit ?",
-                                    (item_id, limit)).fetchall()
+            rows = self.con.execute(f"select data from runs where item_id = ? and {_NOT_DRY if real else 1} "
+                                    "order by ts desc limit ?", (item_id, limit)).fetchall()
             return [RunSummary.model_validate_json(r[0]) for r in rows]
+
+    def newest(self, item_id: str, good: bool = False) -> RunSummary | None:
+        """The item's newest finished real run (dry runs excluded), or with `good` its newest success or warning."""
+        which = _GOOD if good else _REAL
+        with self.lock:
+            row = self.con.execute(f"select data from runs where item_id = ? and {_NOT_DRY} and {which} "
+                                   "order by ts desc limit 1", (item_id,)).fetchone()
+            return RunSummary.model_validate_json(row[0]) if row else None
 
     def mark_interrupted(self):
         """Runs left 'running' by a restart did not finish."""
@@ -63,6 +83,8 @@ class History:
 
     # --- logs ----------------------------------------------------------------------------
     def log(self, run_id: str, level: str, msg: str, t: datetime):
+        """The run log is complete at every log level; at debug it is also mirrored to the add-on log."""
+        _log.debug("%s %s %s", run_id, level, msg)
         with open(self.logs / f"{run_id}.log", "a", encoding="utf-8") as f:
             f.write(f"{t.isoformat()}\t{level}\t{msg.replace(chr(10), ' ')}\n")
 
@@ -77,13 +99,22 @@ class History:
         return out
 
     # --- retention -----------------------------------------------------------------------
-    def prune(self, keep_runs: int, keep_days: int, now: datetime) -> list[str]:
+    def prune(self, keep_runs: int, keep_days: int, now: datetime, live: Iterable[str]) -> list[str]:
+        """Removes runs past either limit, except a run that is still running and, for each item in `live`, its
+        newest real and newest good run (what Home Assistant and Needs attention show): a deleted item's runs age out."""
         with self.lock:
             cutoff = (now - timedelta(days=keep_days)).timestamp()
             doomed = [r[0] for r in self.con.execute(
-                """select id from (select id, ts, status,
-                       row_number() over (partition by item_id order by ts desc) as n from runs)
-                   where status != 'running' and (n > ? or ts < ?)""", (keep_runs, cutoff)).fetchall()]
+                f"""select id from (select id, item_id, ts, status, trigger,
+                       row_number() over (partition by item_id order by ts desc) as n,
+                       row_number() over (partition by item_id, trigger != 'dry_run' and {_REAL}
+                                          order by ts desc) as real_n,
+                       row_number() over (partition by item_id, trigger != 'dry_run' and {_GOOD}
+                                          order by ts desc) as good_n from runs)
+                   where status != 'running' and (n > ? or ts < ?)
+                     and not (item_id in (select value from json_each(?))
+                              and trigger != 'dry_run' and (real_n = 1 or ({_GOOD} and good_n = 1)))""",
+                (keep_runs, cutoff, json.dumps(list(live)))).fetchall()]
             for run_id in doomed:
                 self.con.execute("delete from runs where id = ?", (run_id,))
                 (self.logs / f"{run_id}.log").unlink(missing_ok=True)

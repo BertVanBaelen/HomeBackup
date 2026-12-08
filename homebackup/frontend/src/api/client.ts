@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { components } from './schema'
+import { msg } from '@/lib/messages'
 
 type S = components['schemas']
 export type Item = S['Item']
@@ -28,12 +29,15 @@ export type Message = S['Message']
 export type Listing = S['Listing']
 export type Entry = S['Entry']
 
+const isMessage = (d: unknown): d is Message => typeof d === 'object' && d !== null && typeof (d as Message).code === 'string'
+
 /** A failed API call; `detail` is FastAPI's error body (a string, or a list of field errors for 422). */
 export class ApiError extends Error {
   status: number
   detail: unknown
   constructor(status: number, detail: unknown) {
-    super(typeof detail === 'string' ? detail : `HTTP ${status}`)
+    // a 409 can carry a language-neutral message `{ code, params }` (for example target_busy): show it translated
+    super(typeof detail === 'string' ? detail : isMessage(detail) ? msg(detail) : `HTTP ${status}`)
     this.status = status
     this.detail = detail
   }

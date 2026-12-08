@@ -27,12 +27,13 @@ class Scheduler:
         if not item.enabled or not croniter.is_valid(item.schedule):
             return None
         slot = croniter(item.schedule, now + timedelta(seconds=1)).get_prev(datetime)
-        last = next((r for r in self.s.history.for_item(item.id) if r.trigger != "dry_run"), None)
+        last = next(iter(self.s.history.for_item(item.id, 1, real=True)), None)
         since = last.started if last else self.seen.setdefault(item.id, now)
         return slot if slot > since else None
 
     async def tick(self):
         s = self.s
+        s.publisher.refresh()  # every minute, so states lost in a Core restart come back; never waits for HA
         now = s.clock()
         due = sorted(((slot, item) for item in s.items.values() if (slot := self.due_slot(item, now))),
                      key=lambda d: (d[0], d[1].name))

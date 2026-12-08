@@ -68,19 +68,22 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
     raw = [*_core_before(target, mp, cred),
            {"title": {"code": "step_df"}, "why": {"code": "why_df"}, "argv": ["df", "--output=avail", "-B1", mp]}]
     origin = ["core"] * len(raw)
+    roles = ["mount" if s["argv"][0] == "mount" else None for s in raw]
     try:
         own = t.steps(item.model_dump(), type_ctx(target, mp, dry_run, extra_ctx))
     except PlanError as e:  # the choke point turns everything a type does wrong into one of these
         return refuse(Message(code=e.code, params=e.params))
     raw += own
     origin += [item.type] * len(own)
+    roles += [None] * len(own)  # a type never chooses a role: the runner treats "umount" specially
     raw.append({"title": {"code": "step_umount"}, "why": {"code": "why_umount"}, "argv": ["umount", mp]})
     origin.append("core")
+    roles.append("umount")
 
     steps = []
     captured: set[str] = set()
     used: set[str] = set()
-    for n, (s, o) in enumerate(zip(raw, origin), 1):
+    for n, (s, o, role) in enumerate(zip(raw, origin, roles, strict=True), 1):
         title = s["title"] if isinstance(s["title"], dict) else {"code": "text", "params": {"text": s["title"]}}
         why = s.get("why")
         why = why if isinstance(why, dict) or why is None else {"code": "text", "params": {"text": why}}
@@ -109,7 +112,7 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
                     or posixpath.normpath(cap["root"]) != posixpath.normpath(item.source)):
                 return refuse(Message(code="capture_misuse", params={"name": name}))
             captured.add(name)
-        steps.append(Step(n=n, origin=o, title=Message(**title), why=Message(**why) if why else None,
+        steps.append(Step(n=n, origin=o, role=role, title=Message(**title), why=Message(**why) if why else None,
                           argv=argv, skipped=bool(s.get("skipped")) or not argv,
                           capture=Capture(**cap) if cap else None, guard=s.get("guard")))
     return Plan(steps=steps, programs=list(ALLOWED))

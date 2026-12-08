@@ -20,8 +20,20 @@ The system SHALL NOT import or call a user type's `plan.py` until the admin has 
 ### Requirement: Built-in ids are reserved
 A user type SHALL NOT replace or shadow `rsync`, `immich` or any loaded type.
 
+#### Scenario: A user type with a built-in id
+- **WHEN** a user folder declares the id `rsync` or `immich`
+- **THEN** the built-in type stays loaded and keeps its code, and the user folder is listed as `user/<id>` with the error `type_id_reserved`
+
 ### Requirement: One choke point
 Every call into a type (import, steps, folders, preflight) SHALL run off the event loop with a time limit; an exception SHALL give `type_failed` and a time-out `type_timeout`.
+
+#### Scenario: A type raises or returns nonsense
+- **WHEN** `steps` raises an exception, returns something that is not a list of valid steps, or `folders` or `preflight` raises or returns the wrong kind of value
+- **THEN** the call fails with `type_failed`
+
+#### Scenario: A type hangs
+- **WHEN** a type's import or `steps` runs longer than the time limit
+- **THEN** the call fails with `type_timeout`, the event loop keeps ticking meanwhile, and a repeat call fails at once until the types are reloaded
 
 ### Requirement: Build policy for every type
 A plan SHALL be refused when `Item.source` is outside the mapped source folders, when a type step uses a program other than `rsync` or `find`, when an rsync option is not on the allow-list (including options from the target's rsync flags), or when an rsync source is not inside the item's source.

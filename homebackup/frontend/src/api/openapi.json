@@ -1268,6 +1268,16 @@
        }
       ],
       "title": "Error"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Message"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -2335,6 +2345,21 @@
       "type": "string",
       "title": "Origin"
      },
+     "role": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "mount",
+         "umount"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
      "title": {
       "$ref": "#/components/schemas/Message"
      },
@@ -2403,6 +2428,21 @@
      "origin": {
       "type": "string",
       "title": "Origin"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "mount",
+         "umount"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
      },
      "title": {
       "$ref": "#/components/schemas/Message"

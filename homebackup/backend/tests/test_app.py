@@ -49,3 +49,12 @@ def test_app_factory_serves_the_ui(tmp_path, monkeypatch):
     monkeypatch.setenv("HOMEBACKUP_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("HOMEBACKUP_STATIC", str(tmp_path / "ui"))
     assert TestClient(app_factory(), client=("172.30.32.2", 1)).get("/").text == "<html>hb</html>"
+
+
+def test_version_comes_from_the_build(store, monkeypatch):
+    monkeypatch.delenv("BUILD_VERSION", raising=False)
+    assert create_app(store=store).version == "0.0.0-dev"
+    monkeypatch.setenv("BUILD_VERSION", "")  # an image built without the argument
+    assert create_app(store=store).version == "0.0.0-dev"
+    monkeypatch.setenv("BUILD_VERSION", "0.6.0")
+    assert create_app(store=store).version == "0.6.0"

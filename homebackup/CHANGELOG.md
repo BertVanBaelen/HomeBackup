@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0 (not released yet)
+Verification on a real Home Assistant (`docs/VERIFICATION.md`, release task group 1) has not been done: this entry is complete only when its results are added here.
+
+- **Home Assistant entities.** Every item now has three sensors: `sensor.homebackup_<item id>_last_result` (`success`, `warning`, `failure` or `unknown`), `_last_success` (the end of the last good run, a timestamp) and `_next_run`. Use them in dashboards and automations; `DOCS.md` has an example automation and a dashboard card. They are refreshed after every run and every minute, so a Home Assistant restart heals itself. Dry runs never change them; a run you cancel counts as `failure` with the message `cancelled`. A deleted item's sensors are removed. Home Assistant being slow or away never delays a backup.
+- **Old results are kept.** History pruning now always keeps each existing item's newest real run and newest good run, whatever the retention limits say, so Needs attention and the sensors never lose their source. Fix: 50 or more dry runs after the last real run no longer hide it (item status, Needs attention and the scheduler read only the 50 newest runs).
+- **Safer upgrades.** A `homebackup.yaml` written by a newer HomeBackup is never loaded or overwritten: nothing runs, nothing is saved, and the Dashboard and Settings say why. Your history database is stamped with a schema version. `DOCS.md` explains what a Home Assistant backup of this add-on contains and how upgrades behave.
+- **Settings that do what they say.** The log level setting now changes what the add-on logs, without a restart, and never writes a password or token at any level.
+- **Test target** uses a mount point of its own and is refused (409 `target_busy`) while a run uses that target, so it can no longer disturb a running backup. A target whose rsync flags are not allowed now gets the readable `target_flags_not_allowed` answer instead of an error.
+- **Passwords in mount options** (`password=…`, `pass=…`) are masked in the run log and the add-on log. Put a share password in the target's Password field instead: it is kept in a file only the add-on can read.
+- **Source folders** are resolved to their real path before a run: a source that leads outside the folders Home Assistant shares with the add-on (through a symlink or `..`) is refused with a readable message.
+- **Credentials and temporary files.** Share credential files are created with mode `0600` from the start, and `/data/tmp` is cleaned when the add-on starts.
+- **Accessibility.** Every page passes an automated WCAG 2.2 check (axe) at three widths in both themes; run completion, save results and errors are announced to screen readers; tabs, sheets and hold-to-confirm work by keyboard; `docs/ACCESSIBILITY.md` lists the manual checks still to do.
+- **First run.** An empty install shows a short guide (add a target, add an item, try a dry run) and every list has an empty state with the next action.
+- **Dutch** texts were added for all of the above. A native review of every Dutch string is still open.
+- New API: the 409 answer `target_busy`; message codes `target_busy`, `source_resolves_outside_roots` and `config_newer`; `ConfigStatus.message`; plan steps carry an optional `role` (`mount` or `umount`). The add-on version comes from the image build (`BUILD_VERSION`).
+- Internal: CI (backend, frontend, API files up to date, accessibility matrix, add-on linter, image build), `.editorconfig`, plan steps have explicit roles, and a test fails when the version copies disagree.
+
 ## 0.5.0
 - **Immich preset.** Pick Immich's media folder (`UPLOAD_LOCATION`) as the source. HomeBackup first copies every database dump Immich keeps in `backups/` (it makes no dump of its own and needs no Immich credentials), then the media. **Full** copies everything except `thumbs/` and `encoded-video/` (switch *Include thumbnails* on to copy those too). **Recent** copies the dumps and profile pictures in full and only files changed within the window (days or calendar months, by the file's modification time) from the other media folders.
 - **Safety.** The source is checked before the drive is mounted. Deleting on the target needs proof that the source really holds photos, and is not offered in Recent mode. With no dump found, the run ends as a Warning, never Success. The check is repeated right before a deleting step.

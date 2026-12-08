@@ -1,5 +1,10 @@
 import asyncio
+import sys
+from pathlib import Path
 
+import pytest
+
+from homebackup.models import Settings
 from homebackup.store import Store
 
 HA_CONFIG, HA_BACKUPS = "it5", "it1"  # ha-config on nas-backup (SMB); ha-backups on the unplugged usb-archive
@@ -76,6 +81,16 @@ def test_retention_applied_after_a_run(store):
     assert store.history.query(HA_CONFIG, None, 100, 0)[1] == 3
 
 
+def test_age_retention_applied_after_a_run(store):
+    assert (Settings().keep_runs, Settings().keep_days) == (30, 90)  # the defaults DOCS names
+    before = store.history.query(HA_CONFIG, None, 100, 0)[1]
+    store.cfg.config.settings.keep_days = 1
+    r = run(store, HA_CONFIG)
+    rows, total, _ = store.history.query(HA_CONFIG, None, 100, 0)
+    assert r.id in [x.id for x in rows] and 1 <= total < before
+    assert all((store.clock() - x.started).days < 1 for x in rows)
+
+
 def test_a_command_that_cannot_start_fails_the_run_instead_of_hanging(store):
     real = store.exec
 
@@ -108,3 +123,43 @@ def test_user_type_failures_fail_the_run_with_a_generic_code(store, tmp_path):
     r = run(store, HA_CONFIG)
     assert r.status == "failure" and r.message.code == "type_failed"
     assert not any(c[0] == "rsync" for c in store.exec.calls)
+
+
+def test_a_plan_without_an_unmount_step_runs_every_step(store):
+    # e.g. a cloud target: no mount, no unmount; the last step is the copy and must run
+    real = store.plan_for
+
+    def no_mount(item, dry_run=False, notes=False):
+        p = real(item, dry_run, notes)
+        p.steps = [s for s in p.steps if s.origin != "core"]
+        return p
+
+    store.plan_for = no_mount
+    r = run(store, HA_CONFIG)
+    assert r.status == "success" and [c[0] for c in store.exec.calls] == ["rsync"]
+
+
+def test_plan_steps_carry_their_core_role(store):
+    p = store.plan_for(store.items[HA_CONFIG])
+    assert [s.role for s in p.steps] == ["mount", None, None, "umount"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_a_source_symlink_out_of_the_source_roots_is_refused_before_mounting(store, tmp_path):
+    (tmp_path / "secrets-like").mkdir()
+    (store.sources["/share"] / "evil").symlink_to(tmp_path / "secrets-like")
+    store.cfg.config.items[4] = store.items[HA_CONFIG].model_copy(update={"source": "/share/evil"})
+    r = run(store, HA_CONFIG)
+    assert r.status == "failure" and r.message.code == "source_resolves_outside_roots"
+    assert r.message.params == {"source": "/share/evil"}
+    assert store.exec.calls == []
+
+
+def test_a_source_that_resolves_outside_its_root_is_refused(store, tmp_path, monkeypatch):
+    real = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: tmp_path / "data" if self.name == "evil"
+                        else real(self, strict))
+    store.cfg.config.items[4] = store.items[HA_CONFIG].model_copy(update={"source": "/share/evil"})
+    p = store.plan_for(store.items[HA_CONFIG])
+    assert p.error.code == "source_resolves_outside_roots" and p.steps == []
+    assert store.plan_for(store.items["it3"]).error is None

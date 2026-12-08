@@ -67,6 +67,9 @@
     "rsync_failed": "rsync failed with exit code {{exit_code}}",
     "mount_failed": "Could not mount {{target}}",
     "umount_failed": "Could not unmount the target (exit {{exit_code}})",
+    "target_busy": "{{target}} is being used by a backup right now, or one is waiting for it. Try again when it is done.",
+    "source_resolves_outside_roots": "The source {{source}} leads to a place outside the folders Home Assistant shares with HomeBackup.",
+    "config_newer": "This file was written by a newer HomeBackup (config version {{found}}; this version reads up to {{supported}}). Nothing runs and nothing is saved until you install the newer version again.",
     "not_enough_space": "Not enough free space: {{free_h}} free, {{min_h}} needed",
     "step_failed": "Step {{step}} failed with exit code {{exit_code}}",
     "drive_not_found": "Not found. Plug the drive in.",
@@ -198,7 +201,13 @@
     "nothing": "Nothing copied",
     "so_far": "{{d}} so far",
     "showing": "Showing {{shown}} of {{total}} runs",
-    "more": "Load more"
+    "more": "Load more",
+    "none_yet": "Nothing has run yet",
+    "none_yet_body": "Runs show up here once a backup item runs on its schedule, or when you start one from the Dashboard.",
+    "to_dashboard": "Go to the Dashboard",
+    "none_match": "No runs match this filter",
+    "none_match_body": "None of the kept runs fit the chosen item and result.",
+    "show_all": "Show all runs"
   },
   "common": {
     "loading": "Loading…",
@@ -251,6 +260,20 @@
     "loading": "Loading…",
     "open": "Open {{name}}",
     "close": "Close {{name}}",
-    "tree": "Source folders"
+    "tree": "Source folders",
+    "no_roots": "No source folders are visible to HomeBackup. Type the path in the field instead, or check which folders the add-on may read."
+  },
+  "guide": {
+    "title": "Set up your first backup",
+    "intro_empty": "There are no backup items yet. Three steps take you to a first checked backup:",
+    "intro": "Three steps take you to a first checked backup:",
+    "target": "Add a target",
+    "target_hint": "A USB drive or a network share that the backups are written to.",
+    "item": "Add a backup item",
+    "item_hint": "Choose the folder to back up, the target and a schedule.",
+    "dry_run": "Run a dry run",
+    "dry_run_hint": "Open the item and choose Dry run. It checks everything without copying a file.",
+    "done": "Done",
+    "next": "Next step"
   }
 }

@@ -8,7 +8,7 @@
 ## 2. Target access (0.2)
 - [x] 2.1 `system.py`: allow-listed async exec, a `blkid -o export` parser, find/mount/umount/df helpers, and the SMB credentials file; verify the parser and argv tests (no password in argv)
 - [x] 2.2 Live target status and `POST targets/test` (find → mount rw → probe → df → umount); verify with the fake executor, including the not-writable path
-- [ ] 2.3 Add-on config: map, privileges, homeassistant_api, and the Dockerfile packages; verify with the add-on linter
+- [ ] 2.3 Add-on config: map, privileges, homeassistant_api, and the Dockerfile packages; verify with the add-on linter (open, mapped to release-0-6 2.4: the config and Dockerfile are in place, only the linter run is missing)
 
 ## 3. Engine (0.3)
 - [x] 3.1 Type loader, the built-in `rsync` type, and the core steps in `plans.py`; verify plan tests (order, allow-list rejection, delete flag, no shell)

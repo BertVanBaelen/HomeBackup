@@ -57,6 +57,9 @@
     "private_text": "HomeBackup praat alleen met de Home Assistant Supervisor. Het verstuurt geen telemetrie en doet geen verzoeken naar buiten.",
     "applies": "Wijzigingen gelden vanaf de volgende run.",
     "cancel": "Annuleren",
-    "save": "Instellingen opslaan"
+    "save": "Instellingen opslaan",
+    "saved": "Instellingen opgeslagen.",
+    "types_empty": "Er zijn geen back-uptypes geladen",
+    "types_empty_body": "Vernieuwen leest de ingebouwde types en de map types/ opnieuw in. Het logboek van de add-on vertelt waarom een type niet geladen werd."
   }
 }

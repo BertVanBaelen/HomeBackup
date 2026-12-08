@@ -7,13 +7,9 @@ arch:
   - amd64
   - aarch64
 init: false
-startup: application
-boot: auto
 ingress: true
-ingress_port: 8099
 panel_icon: mdi:backup-restore
 panel_title: HomeBackup
-panel_admin: true
 # Read-only sources, plus the add-on's own config folder (homebackup.yaml, user types) at /config
 map:
   - addon_config:rw

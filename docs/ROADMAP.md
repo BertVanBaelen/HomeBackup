@@ -10,8 +10,13 @@ HomeBackup is a Home Assistant add-on that copies HA data, Immich and media to U
 | 3 | 0.3.0 | Backup engine: plan and run ✅ | `add-real-backups` |
 | 4 | 0.4.0 | Schedules, conflicts, hooks ✅ | `add-scheduler`, `add-hooks` |
 | 5 | 0.5.0 | Immich preset, user types, overlap ✅ | `add-immich-type`, `add-user-types`, `add-overlap-check` |
-| 6 | 0.6.0 | HA integration and polish | `add-ha-entities`, `add-retention` |
-| 7 | 1.0.0 | Release | `release-1-0` |
+| 6 | 0.6.0 | Real-device checks, hardening, HA integration and polish | `release-0-6` |
+| 7 | 0.7.0 | Archive output (zip/tar): space saving | analysis, change `add-archive-output` written |
+| 8 | 0.8.0 | Restore: copy all items back | analysis, change `add-restore` written |
+| 9 | 0.9.0 | Cloud targets: Cloudflare R2, Hetzner Storage Box | analysis, change `add-cloud-targets` written |
+| 10 | 1.0.0 | Final check and release | `release-1-0` |
+
+Product-owner decision, 2026-12-07: each of the three new features is its own 0.x version, and 1.0.0 is one last check after all of them. The order of 0.7 to 0.9 is my call (archives are the smallest step and restore must handle them, cloud is the most security-sensitive and benefits from the rules the others set); the analyses explain it.
 
 ## Phase 0: Project setup ✅
 - Empty GitHub repo cloned, OpenSpec initialised, graphify, superpowers and ponytail installed.
@@ -49,22 +54,45 @@ Goal: unattended operation.
 - Overdue detection → the "Needs attention" card.
 - Hooks: call HA scripts (`script.*`) through the HA API, with the run data as variables. Defaults come from Settings and items can override them. No shell scripts.
 
-## Phase 5: Immich preset (0.5.0)
+## Phase 5: Immich preset (0.5.0) ✅
 Goal: the Immich type as designed.
 - Type folder `types/immich/` (`type.json` + `plan.py`) loaded through the same type interface as Generic rsync.
 - User types: folders dropped into `/addon_configs/<slug>/types/` load next to the built-in ones. A Refresh button reloads them, and errors are shown per type. `TYPES_AUTHORING.md` tells an AI or a person how to write `type.json` and `plan.py` (contract, allowed programs, examples).
 - Recent mode (window in months/days, per-user library folders with `-R`), Full mode, ordering (DB dumps first), thumbnails and encoded video optional.
 - Overlap check between items that share a destination.
 
-## Phase 6: HA integration and polish (0.6.0)
-- HA entities per item (last result, last success, next run) for automations and dashboards.
-- Retention cleanup (runs per item and days), log level, config "Check again".
-- Accessibility audit (WCAG 2.2 AA), complete Dutch translation review, empty states and first-run onboarding.
+## Phase 6: Real-device checks, hardening, HA integration and polish (0.6.0)
+Planned as one OpenSpec change, `release-0-6` (see its `tasks.md`).
+- First, verify phases 3 to 5 on a real Home Assistant. Every earlier change still lists "check on a real HA instance" as an open follow-up; results go in `docs/VERIFICATION.md`. Includes trying a Hetzner Storage Box as an SMB share target with `seal`.
+- HA entities per item (last result, last good run, next run) for automations and dashboards. REST states or MQTT is decided by a spike.
+- Log level setting that actually does something. Retention pruning and the config "Check again" button already exist (0.3.0); only a verification test and a DOCS line remain.
+- Accessibility audit (WCAG 2.2 AA) with an automated check in CI, Dutch translation review, empty states and a first-run guide.
+- CI, bookkeeping (README, stale task boxes, archiving the finished changes), and the upgrade path: a config version guard (a newer file is refused, not damaged) and a history database schema stamp. Migrations are written when the first one is needed.
+- Small hardening found while analysing the next features (Test target mount point, source real paths, credential file modes, retention keeping the last good run), and the shared prerequisite for 0.7 and 0.9: explicit step roles in plans and the runner, with no behaviour change.
 
-## Phase 7: Release 1.0
-- Multi-arch images (amd64, aarch64) built in CI and published to GHCR, with versioned add-on releases.
-- DOCS.md, troubleshooting, and screenshots for the add-on store page.
-- Upgrade path for the config schema from 0.x.
+## Phase 7: Archive output (0.7.0)
+Goal: any item can store its data as a compressed archive, for space saving. Analysis: [archives](superpowers/specs/2026-12-07-archive-analysis.md).
+- An option on any item: store its data as one compressed archive (tar.zst first, zip only if wanted), latest only; written as `.partial`, verified, renamed over the previous archive. Dated versions (keep N) are a later option.
+- Honest about what it saves: compressible data only (HA config, documents), not media, Immich or HA's own tars.
+- Decided (2026-12-07): latest only, available on any item. Still open: the format (DA2) and whether to adopt a dedup tool instead (DA8).
+
+## Phase 8: Restore (0.8.0)
+Goal: one Restore button, on a target or a History row, that copies all items back to where they came from (the latest backup). Analysis: [restore](superpowers/specs/2026-12-07-restore-analysis.md).
+- The backup holds the latest state only, so a History row is restorable only if it is the newest successful run of its item; the button says so.
+- In place, for every item: dry-run summary, hold-to-confirm, undo folder, nothing deleted; needs read-write maps (DR5). The HA config folder and Immich are listed but start unticked (DR6). Browsing and per-path restore come later.
+- The written disaster-recovery guide (L0) is part of this version and may land earlier.
+
+## Phase 9: Cloud targets (0.9.0)
+Goal: Cloudflare R2 and a Hetzner Storage Box as backup targets, through one transport (rclone: S3 for R2, SFTP for the Storage Box). Analysis: [cloud targets](superpowers/specs/2026-12-07-r2-target-analysis.md).
+- Presets for R2 and a Hetzner Storage Box over SFTP (the owner's Hetzner product); the Storage Box over SMB with `seal` is checked in 0.6.0 and needs no new code. Generic items first; Immich on a cloud target later.
+- Warnings when sensitive data is about to leave (hold-to-confirm per item, target and source; scheduled runs fail safe).
+- Restore from the cloud is part of this version, and the privacy rule is reworded with it.
+
+## Phase 10: Final check and release (1.0.0)
+Nothing new is built. One last pass over everything, as the OpenSpec change `release-1-0`:
+- Real-device verification of 0.7 to 0.9 on amd64 and aarch64, the accessibility matrix and Dutch review over the new pages, and a security review that includes tar, rclone and restore.
+- Multi-arch images (amd64, aarch64) built in CI and published to GHCR, with versioned add-on releases. The tag comes from `config.yaml`, never overwritten.
+- DOCS.md, troubleshooting, a store README and screenshots for the add-on store page.
 
 Decisions behind these phases: [DECISIONS.md](DECISIONS.md).
 

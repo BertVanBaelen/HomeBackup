@@ -197,6 +197,8 @@ export default function HoldButton({
     progress,
     (p) => `inset(0 ${(1 - p) * 100}% 0 0)`
   );
+  // HomeBackup: an empty fill is hidden, so contrast checkers don't count it as background.
+  const visibility = useTransform(progress, (p) => (p > 0 ? "visible" : "hidden"));
 
   const defaults = VARIANT_DEFAULTS[variant ?? "red"];
   const Icon = icon ?? defaults.icon;
@@ -354,7 +356,7 @@ export default function HoldButton({
         <motion.span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-current/15 transition-opacity duration-150 group-data-complete/hold:opacity-0 dark:bg-current/20"
-          style={{ clipPath }}
+          style={{ clipPath, visibility }}
         />
         <span className="relative flex items-center justify-center overflow-hidden">
           <AnimatePresence initial={false} mode="popLayout">

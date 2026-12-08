@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -173,7 +174,10 @@ def build_api(store: Store) -> APIRouter:
 
     @api.post("/targets/test")
     async def test_target(t: TargetIn) -> TargetTest:
-        return await store.test_target(t)
+        try:
+            return await store.test_target(t)
+        except InUse:
+            raise HTTPException(409, {"code": "target_busy", "params": {"target": t.name}}) from None
 
     @api.get("/browse")
     def browse(path: str | None = None) -> Listing:
@@ -263,7 +267,8 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
             sched.cancel()
 
     # No /docs: Swagger UI loads from a CDN and the add-on makes no outside requests.
-    app = FastAPI(title="HomeBackup", version="0.5.0", openapi_url="/api/v1/openapi.json",
+    # the add-on version comes from the image build (Dockerfile ARG BUILD_VERSION); outside the image it is unknown
+    app = FastAPI(title="HomeBackup", version=os.environ.get("BUILD_VERSION") or "0.0.0-dev", openapi_url="/api/v1/openapi.json",
                   docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.store = store
     allowed = {INGRESS_PROXY, "127.0.0.1", "::1", *extra_clients}
@@ -290,6 +295,12 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
 
 def app_factory() -> FastAPI:
     """Entry point: `uvicorn homebackup.main:app_factory --factory`."""
+    # uvicorn configures only its own loggers: without a handler ours would print warnings and errors only
+    logger = logging.getLogger("homebackup")
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        logger.addHandler(handler)
     # HA's s6 init may start us without the image's ENV, so fall back to where the Dockerfile puts the UI
     static = Path(os.environ.get("HOMEBACKUP_STATIC") or "/app/static")
     return create_app(static if static.is_dir() else None)

@@ -37,6 +37,7 @@
     "search": "Search the log",
     "log_lines": "Log lines",
     "no_log": "No log was kept for this run.",
-    "no_match": "No lines match."
+    "no_match": "No lines match.",
+    "ended": "The run has finished: {{result}}."
   }
 }

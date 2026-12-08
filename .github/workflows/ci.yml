@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (ruff, pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: homebackup/backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check
+      - run: pytest
+
+  frontend:
+    name: Frontend (lint, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: homebackup/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: homebackup/frontend/package-lock.json
+      - run: npm ci --legacy-peer-deps
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  a11y:
+    name: Accessibility matrix (axe, Chrome)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: homebackup/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: homebackup/frontend/package-lock.json
+      - run: pip install -e ../backend
+      - run: npm ci --legacy-peer-deps
+      # builds the UI, serves it from the backend in demo mode and runs axe on every page, width and theme;
+      # uses the Google Chrome the runner already has (nothing is downloaded)
+      - run: npm run a11y
+
+  api-types:
+    name: Generated API files are current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pip install -e ./homebackup/backend
+      # regenerates openapi.json from the FastAPI app (info.version is kept) and schema.ts from it
+      - run: python .github/scripts/gen_api.py
+      - name: Fail on a stale file
+        run: git diff --exit-code --stat -- homebackup/frontend/src/api/
+
+  addon-lint:
+    name: Home Assistant add-on linter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: frenck/action-app-linter@v2.21.3
+        with:
+          path: ./homebackup
+
+  image:
+    name: Image build (amd64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t homebackup-ci homebackup
+      # The API only answers the Ingress proxy and localhost, so ask from inside the container.
+      # HOMEBACKUP_DEMO=1: the demo store needs no /data, /config or mounts.
+      - name: Container answers on port 8099
+        run: |
+          docker run -d --name hb -e HOMEBACKUP_DEMO=1 homebackup-ci
+          probe="import urllib.request as u; [u.urlopen('http://127.0.0.1:8099' + p, timeout=3) for p in ('/api/v1/status', '/')]"
+          for i in $(seq 1 30); do
+            docker exec hb python3 -c "$probe" && exit 0
+            sleep 2
+          done
+          docker logs hb
+          exit 1

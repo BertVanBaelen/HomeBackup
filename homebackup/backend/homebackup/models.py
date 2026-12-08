@@ -78,6 +78,7 @@ class Capture(BaseModel):
 class Step(BaseModel):
     n: int
     origin: str  # "core" or the type id
+    role: Literal["mount", "umount"] | None = None  # core steps the runner and Test target look for; set by core only
     title: Message
     why: Message | None = None
     argv: list[str] = []  # empty = no command (skipped step)
@@ -223,6 +224,7 @@ class ConfigStatus(BaseModel):
     items: int
     targets: int
     error: str | None = None
+    message: Message | None = None  # the error's translatable reason, when it has one (config_newer)
 
 
 class BackupType(BaseModel):

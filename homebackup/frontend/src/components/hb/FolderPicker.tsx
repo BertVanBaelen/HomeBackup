@@ -10,6 +10,7 @@ import { Sheet } from './Sheet'
 export function FolderTree({ selected, onSelect }: { selected: string; onSelect: (path: string) => void }) {
   const { t } = useTranslation()
   const roots = useBrowse(null)
+  if (roots.data?.entries.length === 0) return <p className="m-0 py-2 text-faint">{t('picker.no_roots')}</p>
   return (
     <ul role="tree" aria-label={t('picker.tree')} className="m-0 flex list-none flex-col p-0">
       {roots.isPending && <li className="py-2 text-faint">{t('picker.loading')}</li>}

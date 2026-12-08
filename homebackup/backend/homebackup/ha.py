@@ -11,7 +11,7 @@ SCRIPT_ID = r"script\.[a-z0-9_]+"
 NO_API = "Home Assistant API not available"
 
 
-def _request(path: str, body: dict | None = None):
+def _request(path: str, body: dict | None = None, method: str | None = None, answer: bool = True):
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
         return None
@@ -19,9 +19,9 @@ def _request(path: str, body: dict | None = None):
     data = None
     if body is not None:
         data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
-    req = urllib.request.Request(f"{BASE}{path}", data=data, headers=headers)
+    req = urllib.request.Request(f"{BASE}{path}", data=data, headers=headers, method=method)
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as r:
-        return json.load(r)
+        return json.load(r) if answer else None
 
 
 def _get(path: str):
@@ -53,3 +53,14 @@ def call_script(entity_id: str, variables: dict) -> str | None:
     except (OSError, ValueError) as e:
         return str(e) or type(e).__name__
     return None
+
+
+def set_state(entity_id: str, state: dict | None):
+    """Sets an entity's state ({"state", "attributes"}), or removes it when state is None (already gone is fine).
+    Raises OSError when Home Assistant cannot be reached or refuses; does nothing outside HA."""
+    path = f"/core/api/states/{entity_id}"
+    try:
+        _request(path, state, None if state is not None else "DELETE", answer=False)
+    except urllib.error.HTTPError as e:
+        if not (state is None and e.code == 404):
+            raise

@@ -57,6 +57,9 @@
     "private_text": "HomeBackup only talks to the Home Assistant Supervisor. It sends no telemetry and makes no outside requests.",
     "applies": "Changes apply to the next run.",
     "cancel": "Cancel",
-    "save": "Save settings"
+    "save": "Save settings",
+    "saved": "Settings saved.",
+    "types_empty": "No backup types are loaded",
+    "types_empty_body": "Refresh reads the built-in types and the types/ folder again. The add-on log says why a type did not load."
   }
 }

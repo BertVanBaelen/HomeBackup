@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import shutil
 import time
 import uuid
@@ -13,6 +14,9 @@ from .models import Message, Progress, RunDetail, StepResult
 from .overlap import overlaps
 from .plans import FILE_PLACEHOLDER, PlanError
 from .system import parse_progress, parse_stats
+
+# a password typed into a target's mount options (the Password field is the place for it) never reaches a log
+SECRET_OPTION = re.compile(r"(?i)\b(pass(?:word)?)=[^,\s]*")
 
 if TYPE_CHECKING:
     from .store import Store
@@ -59,6 +63,7 @@ class Runner:
         self.current: RunDetail | None = None
         self.progress: Progress | None = None
         self._task: asyncio.Task | None = None
+        self.current_item: str | None = None  # popped by the worker; set before `current` exists
         self._cancellable = False
         self._wake: asyncio.Event | None = None
 
@@ -66,12 +71,16 @@ class Runner:
     def request(self, item_id: str, trigger: str = "manual"):
         if item_id not in self.s.items:
             raise KeyError(item_id)
-        busy = {i for i, _ in self.queue} | ({self.current.item_id} if self.current else set())
-        if item_id in busy:
+        if item_id in self.busy():
             raise Conflict(item_id)
         self.queue.append((item_id, trigger))
         if self._wake:
             self._wake.set()
+
+    def busy(self) -> set[str]:
+        """Item ids that are queued or running."""
+        running = {self.current.item_id} if self.current else set()
+        return {i for i, _ in self.queue} | running | ({self.current_item} if self.current_item else set())
 
     def cancel(self, run_id: str):
         if not self.current or self.current.id != run_id or not self._task:
@@ -90,9 +99,10 @@ class Runner:
             item_id, trigger = self.queue.popleft()
             if item_id not in self.s.items:  # deleted while queued
                 continue
+            self.current_item = item_id
             self._task = asyncio.create_task(self.execute(item_id, trigger))
             await asyncio.gather(self._task, return_exceptions=True)
-            self._task = None
+            self._task, self.current_item = None, None
 
     async def execute(self, item_id: str, trigger: str) -> RunDetail:
         s = self.s
@@ -118,12 +128,12 @@ class Runner:
         device = None
         lists: dict[str, str] = {}  # captured find lists: name -> cleaned file
         tmp = Path(s.data_dir) / "tmp" / run.id
-        body, umount = (run.steps[:-1], run.steps[-1]) if run.steps else ([], None)
+        umount = next((st for st in run.steps if st.role == "umount"), None)
         self._cancellable = True
         st = None
         try:
-            for st, planned in zip(body, plan.steps):
-                if failure or st.skipped:
+            for st, planned in zip(run.steps, plan.steps, strict=True):
+                if failure or st.skipped or st.role == "umount":
                     continue
                 if planned.guard is not None:  # a deleting step: look at the source again right before it
                     failure, _ = await self._gate(item, trigger, log, fatal=planned.guard)
@@ -214,8 +224,9 @@ class Runner:
         log("ERROR" if failure else "WARN" if warn_exit or notes else "INFO",
             f"Result: {run.status}" + (f" · {failure.code}" if failure else ""))
         s.history.save(run)
-        s.history.prune(s.settings.keep_runs, s.settings.keep_days, s.clock())
+        s.history.prune(s.settings.keep_runs, s.settings.keep_days, s.clock(), s.items)
         self.current = self.progress = None
+        s.publisher.refresh()  # never waits for Home Assistant
         await self._hook(run, item.name, s.hook_for(item, run.status))
         return run
 
@@ -286,7 +297,7 @@ class Runner:
                 level = "WARN" if ("vanished" in part or "warning" in part.lower()) else "INFO"
                 log(level, part)
 
-        log("CMD", " ".join(shown or argv))
+        log("CMD", SECRET_OPTION.sub(r"\1=***", " ".join(shown or argv)))
         t0 = time.monotonic()
         try:
             code = await (self.s.exec(argv, on_line, stdout_to=stdout_to) if stdout_to else self.s.exec(argv, on_line))
