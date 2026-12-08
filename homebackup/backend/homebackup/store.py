@@ -210,12 +210,11 @@ class Store:
         return [self._view(i) for i in self.items.values()]
 
     def _view(self, item: Item) -> ItemView:
-        runs = self.history.for_item(item.id)  # newest first
-        real = [r for r in runs if r.trigger != "dry_run"]  # dry runs say nothing about the backup
-        finished = [r for r in real if r.status != "running"]
-        ok = next((r for r in finished if r.status in ("success", "warning")), None)
+        # dry runs say nothing about the backup: they never hide the last real or good run, however many there are
+        finished = [r for r in self.history.for_item(item.id, 15, real=True) if r.status != "running"]
+        ok = self.history.newest(item.id, good=True)
         return ItemView(**item.model_dump(), next_run=self._next_run(item),
-                        last_run=runs[0] if runs else None,
+                        last_run=next(iter(self.history.for_item(item.id, 1)), None),
                         recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None)
 
     def entity_states(self) -> dict[str, dict]:
@@ -488,7 +487,7 @@ class Store:
             # overdue = the first scheduled run after the last good one is more than overdue_days late
             due = croniter(v.schedule, v.last_success).get_next(datetime)
             if (now - due).days >= self.settings.overdue_days:
-                last = next(r for r in self.history.for_item(v.id) if r.status != "running" and r.trigger != "dry_run")
+                last = self.history.newest(v.id)  # exists: the last good run is finished and real
                 attention.append(Attention(item_id=v.id, days_since_success=(now - v.last_success).days, last_run=last))
         r = self.runner
         return Status(now=now, time_zone=self.tz, queue=[i for i, _ in r.queue],

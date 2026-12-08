@@ -10,6 +10,7 @@ from .models import LogLine, Message, RunDetail, RunSummary
 
 _log = logging.getLogger(__name__)
 STATUSES = ("success", "warning", "failure", "running")
+_NOT_DRY = "trigger != 'dry_run'"  # SQL: a real run
 _REAL = "status != 'running'"  # SQL: a finished run
 _GOOD = "status in ('success', 'warning')"
 
@@ -55,17 +56,18 @@ class History:
                                     [*args, limit, offset]).fetchall()
             return [RunSummary.model_validate_json(r[0]) for r in rows], total, counts
 
-    def for_item(self, item_id: str, limit: int = 50) -> list[RunSummary]:
+    def for_item(self, item_id: str, limit: int = 50, real: bool = False) -> list[RunSummary]:
+        """The item's newest runs, newest first; with `real` dry runs are left out before the limit applies."""
         with self.lock:
-            rows = self.con.execute("select data from runs where item_id = ? order by ts desc limit ?",
-                                    (item_id, limit)).fetchall()
+            rows = self.con.execute(f"select data from runs where item_id = ? and {_NOT_DRY if real else 1} "
+                                    "order by ts desc limit ?", (item_id, limit)).fetchall()
             return [RunSummary.model_validate_json(r[0]) for r in rows]
 
     def newest(self, item_id: str, good: bool = False) -> RunSummary | None:
         """The item's newest finished real run (dry runs excluded), or with `good` its newest success or warning."""
         which = _GOOD if good else _REAL
         with self.lock:
-            row = self.con.execute(f"select data from runs where item_id = ? and trigger != 'dry_run' and {which} "
+            row = self.con.execute(f"select data from runs where item_id = ? and {_NOT_DRY} and {which} "
                                    "order by ts desc limit 1", (item_id,)).fetchone()
             return RunSummary.model_validate_json(row[0]) if row else None
 

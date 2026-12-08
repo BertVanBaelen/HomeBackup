@@ -218,3 +218,21 @@ def test_a_recent_failure_alone_is_not_overdue_and_dry_runs_are_ignored(sch):
     add_run(s, "a", at(1) - timedelta(days=20), trigger="scheduled")
     add_run(s, "a", at(5, 3), trigger="dry_run")
     assert attention(s) == ["a"]
+
+
+def test_many_dry_runs_never_hide_the_last_real_run(sch):
+    """An item reads only its newest runs: 50 or more dry runs after the last real one must not change what it shows."""
+    s = sch.s
+    s.cfg.config.items = [item()]
+    s.cfg.config.settings.overdue_days = 7
+    add_run(s, "a", at(1) - timedelta(days=20), status="success")
+    add_run(s, "a", at(1) - timedelta(days=10), status="failure")
+    for i in range(60):
+        add_run(s, "a", at(1) + timedelta(minutes=i), trigger="dry_run")
+    s.now = at(5, 12)
+    v = s.item_views()[0]
+    assert v.recent == ["success", "failure"] and v.last_success == at(1) - timedelta(days=20)
+    assert v.last_run.trigger == "dry_run"
+    status = s.status()  # no error, and the item is overdue with its last real run as "last_run"
+    assert [a.item_id for a in status.attention] == ["a"] and status.attention[0].last_run.status == "failure"
+    assert sch.due_slot(s.items["a"], at(5, 3, 0, 30)) == at(5, 3)  # the failed run on 21 Nov is the last real one

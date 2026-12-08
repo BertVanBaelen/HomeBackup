@@ -65,3 +65,12 @@ def test_log_roundtrip_and_interrupted(tmp_path):
     h.save(run(1, status="running"))
     h.mark_interrupted()
     assert h.get("it1-1").status == "failure" and h.get("it1-1").message.code == "interrupted"
+
+
+def test_for_item_can_leave_dry_runs_out_before_the_limit(tmp_path):
+    h = History(tmp_path / "h.db", tmp_path / "logs")
+    h.save(run(40, status="success"))
+    for i in range(5):
+        h.save(run(i).model_copy(update={"trigger": "dry_run"}))
+    assert [r.id for r in h.for_item("it1", 3)] == ["it1-0", "it1-1", "it1-2"]
+    assert [r.id for r in h.for_item("it1", 3, real=True)] == ["it1-40"]

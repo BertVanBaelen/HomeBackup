@@ -27,7 +27,7 @@ class Scheduler:
         if not item.enabled or not croniter.is_valid(item.schedule):
             return None
         slot = croniter(item.schedule, now + timedelta(seconds=1)).get_prev(datetime)
-        last = next((r for r in self.s.history.for_item(item.id) if r.trigger != "dry_run"), None)
+        last = next(iter(self.s.history.for_item(item.id, 1, real=True)), None)
         since = last.started if last else self.seen.setdefault(item.id, now)
         return slot if slot > since else None
 
