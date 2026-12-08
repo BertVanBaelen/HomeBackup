@@ -14,7 +14,7 @@ HomeBackup aims at WCAG 2.2 level AA inside the Home Assistant Ingress frame, in
 |---|---|---|---|
 | 2026-12-08 | `npm run a11y`, before fixes | Windows 11, Edge (Chrome is not installed here), demo mode | 12 of 48 page runs failed, all `color-contrast` on hold-to-confirm buttons: the empty hold fill counted as background, and the Dashboard's Cancel used the red variant's dark-theme colours on the green card |
 | 2026-12-08 | `npm run a11y`, after fixes | same | 75 of 75 passed (54 page runs, 18 empty-state runs, 3 focus runs). Not covered: a hold-to-confirm button while it is being held (the label then sits on the fill) |
-| 2026-12-08 | First CI run of the matrix (task 6.9) | GitHub | Pending: the CI job is another task |
+| 2026-12-08 | First CI run of the matrix (task 6.9) | GitHub | Pending: the job `a11y` is in `ci.yml`, nothing is pushed yet. The job relies on the Google Chrome that GitHub's Ubuntu runners include (`channel: 'chrome'`, nothing downloaded) |
 
 ## Manual checklist
 

@@ -7,16 +7,20 @@ Local environment below: Windows 11, Git Bash, Python 3.14.5 venv (CI uses 3.12)
 | Date | Check | Environment | Result |
 |---|---|---|---|
 | 2026-12-08 | `ruff check` in `homebackup/backend` | local | Passed |
-| 2026-12-08 | `pytest` in `homebackup/backend` | local, with the other 0.6.0 work in the same checkout | 197 passed, 4 skipped |
-| 2026-12-08 | `npm run lint` in `homebackup/frontend` | local | Exit 0, 7 warnings (`only-export-components`, `refs`, one `jsx-a11y/no-autofocus`), no errors |
-| 2026-12-08 | `npm test` in `homebackup/frontend` | local | 50 of 50 passed before the live-region tests of task 6.5 were added to the checkout; the last run, with those tests present and their code unfinished, had 2 failing (`RunDetail.test.tsx`, `Settings.test.tsx`) |
+| 2026-12-08 | `pytest` in `homebackup/backend` | local, Windows, Python 3.14 | 232 passed, 4 skipped (the POSIX file-mode and symlink tests skip on Windows; Linux CI is the check for them) |
+| 2026-12-08 | `npm run lint` in `homebackup/frontend` | local | Exit 0, 6 warnings (`only-export-components`, `refs`), no errors |
+| 2026-12-08 | `npm test` in `homebackup/frontend` | local | 81 of 81 passed (16 files); `tsc -b` clean |
 | 2026-12-08 | `npm run build` in `homebackup/frontend` | local | Built; the usual chunk size warning (one 1.0 MB chunk) |
+| 2026-12-08 | `npm run a11y` (task 6.2): every page, 3 widths, 2 themes, plus the empty states and focus checks | local, Edge, demo mode | 75 of 75 passed |
+| 2026-12-08 | A deliberately broken label (a `<button>` without a name added to the Dashboard, then removed) through `npm run a11y` (task 6.9, local half) | local, Edge | The Dashboard run failed with `button-name (critical): Buttons must have discernible text`. The same check in the CI job is not run yet |
+| 2026-12-08 | Backend and frontend tests of the HA entities, retention, the 50-dry-run window, the config message in Settings and the Dashboard alert, and the version copies agreeing (tasks 3.3, 4.2 to 4.7, 8.1) | local | All pass; the window test was seen failing against the code before the fix |
+| 2026-12-08 | Entity publication against a real Home Assistant (spike 4.1) | real HA | **Not done:** needs a Home Assistant. `docs/DECISIONS.md` marks the REST states decision provisional until it is |
 | 2026-12-08 | `openspec validate --all --strict` | local | 12 of 12 valid |
 | 2026-12-08 | `.github/workflows/ci.yml` syntax; `bash -n` on the image job's script | local, PyYAML | Parses; the shell script has valid syntax |
 | 2026-12-08 | `.github/scripts/gen_api.py <path>` against the committed `openapi.json` | local | Output byte-identical to `homebackup/frontend/src/api/openapi.json` (`info.version` is copied from the committed file by design) |
-| 2026-12-08 | `gen_api.py <path>` after another task added `role` to `Step` in `models.py` (task 3.11) without regenerating | local | Output differs from the committed `openapi.json` (the new `role` property): the stale-files check would fail until `openapi.json` and `schema.ts` are regenerated, which is the scenario task 2.3 asks to verify |
+| 2026-12-08 | `gen_api.py <path>` after `Step.role` (task 3.11) and `ConfigStatus.message` (task 8.1) were added | local | The output differed from the committed `openapi.json` (those two properties), so the stale-files check would have failed; `openapi.json` was replaced with the generated file and now `cmp` reports it identical |
 | 2026-12-08 | The image job's probe (`/api/v1/status` and `/` from 127.0.0.1) | local `uvicorn` in demo mode on the built UI, not a container | Both answered 200 |
-| 2026-12-08 | `npm run api:types` (the `schema.ts` half of the stale-files check, task 2.3) | local | **Not done:** it runs `npx -y -p typescript@5.9 -p openapi-typescript@7`, which are not in the npm cache and nothing may be downloaded here. The first CI run is the check |
+| 2026-12-08 | `npm run api:types` (the `schema.ts` half of the stale-files check, task 2.3) | local | **Not run:** it runs `npx -y -p typescript@5.9 -p openapi-typescript@7`, which are not in the npm cache and nothing may be downloaded here. `schema.ts` was edited by hand for `Step.role` and `ConfigStatus.message` (three small additions); the first CI run of `api-types` is the check that it matches the generator's output |
 | 2026-12-08 | Add-on linter: both candidate actions run locally on `homebackup/` (design D3, task 2.4) | local | **Not done:** GitHub Actions cannot run here and no Docker image may be pulled. `frenck/action-app-linter@v2.21.3` is pinned: design D3 named `@v3.0.0` from the action's README, but GitHub has no such tag (checked with the GitHub API on 2026-12-08; the newest tag is v2.21.3, the same as `frenck/action-addon-linter`). `frenck/action-addon-linter` was not tried. Warnings from the first CI run go in this table |
 | 2026-12-08 | `docker build homebackup` and the container answering on port 8099 (task 2.5) | local | **Not done:** needs to pull the base image. The first CI run is the check |
 | 2026-12-08 | First GitHub Actions run of `ci.yml` (tasks 2.1 to 2.5) | GitHub | **Not done:** nothing is pushed yet |

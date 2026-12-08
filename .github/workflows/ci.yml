@@ -42,6 +42,28 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  a11y:
+    name: Accessibility matrix (axe, Chrome)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: homebackup/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: homebackup/frontend/package-lock.json
+      - run: pip install -e ../backend
+      - run: npm ci --legacy-peer-deps
+      # builds the UI, serves it from the backend in demo mode and runs axe on every page, width and theme;
+      # uses the Google Chrome the runner already has (nothing is downloaded)
+      - run: npm run a11y
+
   api-types:
     name: Generated API files are current
     runs-on: ubuntu-latest
