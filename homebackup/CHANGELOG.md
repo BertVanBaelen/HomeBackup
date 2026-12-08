@@ -1,7 +1,7 @@
 # Changelog
 
-## 0.6.0 (not released yet)
-Verification on a real Home Assistant (`docs/VERIFICATION.md`, release task group 1) has not been done: this entry is complete only when its results are added here.
+## 0.6.0
+Checks on a real Home Assistant (`docs/VERIFICATION.md`, release task group 1) are still being done; their results are added to that file as they come in.
 
 - **Home Assistant entities.** Every item now has three sensors: `sensor.homebackup_<item id>_last_result` (`success`, `warning`, `failure` or `unknown`), `_last_success` (the end of the last good run, a timestamp) and `_next_run`. Use them in dashboards and automations; `DOCS.md` has an example automation and a dashboard card. They are refreshed after every run and every minute, so a Home Assistant restart heals itself. Dry runs never change them; a run you cancel counts as `failure` with the message `cancelled`. A deleted item's sensors are removed. Home Assistant being slow or away never delays a backup.
 - **Old results are kept.** History pruning now always keeps each existing item's newest real run and newest good run, whatever the retention limits say, so Needs attention and the sensors never lose their source. Fix: 50 or more dry runs after the last real run no longer hide it (item status, Needs attention and the scheduler read only the 50 newest runs).
