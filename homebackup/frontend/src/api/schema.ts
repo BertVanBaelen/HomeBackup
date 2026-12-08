@@ -868,7 +868,7 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: "mount" | "umount" | null;
+            role?: ("mount" | "umount") | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**
@@ -892,7 +892,7 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: "mount" | "umount" | null;
+            role?: ("mount" | "umount") | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**
