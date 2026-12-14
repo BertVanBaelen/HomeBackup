@@ -31,7 +31,7 @@ from .models import (
     TargetView,
 )
 from .scheduler import Scheduler
-from .store import BadPath, Conflict, InUse, Store
+from .store import BadPath, Conflict, InUse, Refused, Store
 from .typeload import PlanError
 
 
@@ -82,6 +82,8 @@ def build_api(store: Store) -> APIRouter:
             return store.save_item(item)
         except KeyError:
             raise HTTPException(422, "Unknown target")
+        except Refused as e:
+            raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.put("/items/{item_id}")
     def update_item(item_id: str, item: Item) -> Item:
@@ -90,6 +92,8 @@ def build_api(store: Store) -> APIRouter:
             return store.save_item(item, item_id)
         except KeyError:
             raise HTTPException(422, "Unknown target")
+        except Refused as e:
+            raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.delete("/items/{item_id}", status_code=204)
     def delete_item(item_id: str):

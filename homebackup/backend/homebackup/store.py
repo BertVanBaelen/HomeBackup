@@ -43,8 +43,8 @@ from .models import (
     TargetView,
 )
 from .overlap import overlaps
-from .plans import BUILTIN_TYPES, PlanError, build_plan, load_types, mountpoint, type_ctx
-from .policy import SOURCE_ROOTS
+from .plans import BUILTIN_TYPES, PlanError, build_plan, compress_error, load_types, mountpoint, type_ctx
+from .policy import SOURCE_ROOTS, under
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
 from .typeload import Approvals, fingerprint, read_files
@@ -58,6 +58,14 @@ class InUse(Exception):
 
 class BadPath(Exception):
     pass
+
+
+class Refused(Exception):
+    """A save the rules refuse; `message` is the reason the UI translates."""
+
+    def __init__(self, message: Message):
+        super().__init__(message.code)
+        self.message = message
 
 
 BROWSE_LIMIT = 500
@@ -187,15 +195,15 @@ class Store:
     def save_item(self, item: Item, item_id: str | None = None) -> Item:
         if item.target_id not in self.targets:
             raise KeyError(item.target_id)
+        item = item.model_copy(update={"id": item_id or new_id("it")})  # the server owns the id, whatever the body says
+        if e := compress_error(item, self.targets[item.target_id]):
+            raise Refused(e)
         self.cfg.check_writable()
         items = self.cfg.config.items
         if item_id is None:
-            item = item.model_copy(update={"id": new_id("it")})
             items.append(item)
         else:
-            idx = next(i for i, x in enumerate(items) if x.id == item_id)  # StopIteration -> 404
-            item = item.model_copy(update={"id": item_id})
-            items[idx] = item
+            items[next(i for i, x in enumerate(items) if x.id == item_id)] = item  # StopIteration -> 404
         self.cfg.save()
         return item
 
@@ -242,6 +250,10 @@ class Store:
         if target is None:
             checks.append(Check(level="error", message=Message(code="target_unknown")))
         else:
+            if e := compress_error(item, target):
+                checks.append(Check(level="error", message=e))
+            if item.compress and any(under(item.source, r) for r in ("/media", "/backup")):  # barely compressible
+                checks.append(Check(level="warning", message=Message(code="compress_media")))
             loaded = self.types.get(item.type)
             if loaded is None:
                 checks.append(Check(level="error", message=Message(code="type_not_installed", params={"type": item.type})))

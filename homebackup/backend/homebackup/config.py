@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from .models import Item, Message, Settings, Target
 
-SCHEMA_VERSION = 1  # bump on every schema change (test_upgrade checks it against a snapshot)
+SCHEMA_VERSION = 2  # bump on every schema change (test_upgrade checks it against a snapshot)
 
 
 class ConfigInvalid(Exception):

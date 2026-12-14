@@ -10,11 +10,28 @@ from .policy import TYPE_PROGRAMS, find_error, rsync_error, source_ok, under
 from .system import ALLOWED
 from .typeload import LoadedType, PlanError, load_types
 
-__all__ = ["BUILTIN_TYPES", "FILE_PLACEHOLDER", "LoadedType", "PlanError", "build_plan", "load_types", "mountpoint",
-           "type_ctx"]
+__all__ = ["BUILTIN_TYPES", "FILE_PLACEHOLDER", "LoadedType", "PlanError", "build_plan", "compress_error",
+           "load_types", "mountpoint", "type_ctx"]
 
 BUILTIN_TYPES = Path(__file__).parent / "types"
 FILE_PLACEHOLDER = re.compile(r"^\{file:(\w+)\}$")
+ARCHIVE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # an item id becomes part of a file name on the target
+
+
+def compress_error(item: Item, target: Target) -> Message | None:
+    """Why this item cannot be stored as one archive, or None. An unsaved item has no id yet: that rule waits."""
+    if not item.compress:
+        return None
+    if item.type != "rsync":
+        return Message(code="compress_type", params={"type": item.type})
+    if item.delete:
+        return Message(code="compress_delete")
+    if item.id and not ARCHIVE_ID.fullmatch(item.id):
+        return Message(code="compress_item_id", params={"id": item.id})
+    if target.kind == "drive" and target.filesystem == "vfat":  # no file over 4 GiB
+        return Message(code="compress_vfat", params={"filesystem": "vfat", "target": target.name})
+    return None
+
 
 def mountpoint(root: Path, target: Target) -> str:
     return f"{root.as_posix()}/{target.id}"

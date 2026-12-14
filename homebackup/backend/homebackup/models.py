@@ -44,6 +44,7 @@ class Item(BaseModel):
     window_unit: Literal["months", "days"] | None = None
     include_thumbs: bool = False
     delete: bool = False
+    compress: bool = False  # store the source as one tar.zst archive instead of mirroring it (rsync only)
     schedule: str
     hooks: Hooks = Hooks()
 
@@ -63,7 +64,8 @@ class RunSummary(BaseModel):
     started: datetime
     ended: datetime | None = None
     files: int | None = None
-    bytes: int | None = None
+    bytes: int | None = None  # a compressed run: the archive's size
+    source_bytes: int | None = None  # a compressed run: the uncompressed tar stream, as tar reports it
     deleted: int | None = None
     exit_code: int | None = None
     message: Message | None = None
@@ -78,7 +80,8 @@ class Capture(BaseModel):
 class Step(BaseModel):
     n: int
     origin: str  # "core" or the type id
-    role: Literal["mount", "umount"] | None = None  # core steps the runner and Test target look for; set by core only
+    # core steps the runner and Test target look for; set by core only. sweep and replace run inside the runner (no argv)
+    role: Literal["mount", "umount", "fstype", "sweep", "archive", "verify", "replace"] | None = None
     title: Message
     why: Message | None = None
     argv: list[str] = []  # empty = no command (skipped step)
