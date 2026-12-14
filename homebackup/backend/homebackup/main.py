@@ -263,6 +263,7 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        await store.check_archive_tools()
         worker = asyncio.create_task(store.runner.worker())
         sched = asyncio.create_task(Scheduler(store).loop()) if store.scheduler_enabled else None
         yield

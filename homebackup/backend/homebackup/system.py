@@ -9,7 +9,7 @@ from typing import Protocol
 
 from .models import Device
 
-ALLOWED = ("mount", "umount", "blkid", "df", "rsync", "find")
+ALLOWED = ("mount", "umount", "blkid", "df", "rsync", "find", "tar")  # tar: core only (policy.TYPE_PROGRAMS)
 
 
 class NotAllowed(Exception):
@@ -126,6 +126,18 @@ async def port_open(host: str, port: int, timeout: float = 2) -> bool:
 
 # --- demo / test executor ------------------------------------------------------------------
 
+def _write_out(stdout_to: str | int | None, data: bytes):
+    """What a program would print to `stdout_to`: an open fd (left open) or a new file at that path."""
+    if stdout_to is None:
+        return
+    fd = stdout_to if isinstance(stdout_to, int) else _create_exclusive(stdout_to)
+    try:
+        os.write(fd, data)
+    finally:
+        if not isinstance(stdout_to, int):
+            os.close(fd)
+
+
 class FakeExec:
     """Simulates the allow-listed programs, for demo mode and tests (no root, no Linux needed)."""
 
@@ -149,19 +161,26 @@ class FakeExec:
             root = argv[1].rstrip("/").encode()
             files = self.find_output if self.find_output is not None else [
                 root + b"/library/admin/2026/11/IMG_2214.HEIC", root + b"/upload/family/2026/10/PXL_20261031.jpg"]
-            if stdout_to is not None:
-                fd = stdout_to if isinstance(stdout_to, int) else _create_exclusive(stdout_to)
-                try:
-                    os.write(fd, b"".join(p + b"\0" for p in files))
-                finally:
-                    if not isinstance(stdout_to, int):
-                        os.close(fd)
+            _write_out(stdout_to, b"".join(p + b"\0" for p in files))
             return self.exit_codes.get("find", 0) if forced is None else forced
+        if prog == "tar" and "-c" in argv:  # like real tar: the output exists whatever the exit code
+            _write_out(stdout_to, b"FAKE-TAR-ZST")
+            on_line("Total bytes written: 10240 (10KiB, 1MiB/s)")
+            return self.exit_codes.get("tar", 0) if forced is None else forced
         if forced is not None:
             return forced
         if prog in self.exit_codes:
             return self.exit_codes[prog]
+        if prog == "tar":
+            if argv[1:] == ["--version"]:
+                on_line("tar (GNU tar) 1.35")
+            return 0
         if prog == "blkid":
+            if argv[1:3] == ["-s", "TYPE"]:
+                dev = next((d for d in self.devices if d.device == argv[-1]), None)
+                if dev:
+                    on_line(dev.filesystem or "")
+                return 0 if dev else 2
             if argv[1:3] == ["-o", "export"]:
                 for d in self.devices:
                     on_line(f"DEVNAME={d.device}\nUUID={d.uuid or ''}\nLABEL={d.label or ''}\nTYPE={d.filesystem or ''}\n")

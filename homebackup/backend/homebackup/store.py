@@ -116,6 +116,7 @@ class Store:
         self.approvals = Approvals(data_dir / "approved_types.json")
         self.types = load_types(self.type_dirs, self.approvals.load())
         self.last_free: dict[str, int | None] = {}
+        self.archive_problem: Message | None = None  # set by check_archive_tools: compressed items cannot run
         # the read-only source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
         self.runner = Runner(self)
@@ -271,8 +272,8 @@ class Store:
             checks += overlaps(self, item)
             if loaded is not None and loaded.steps is not None:
                 plan = self.plan_for(item)
-                if plan.error:
-                    checks.append(Check(level="error", message=plan.error))
+                if plan.error and (err := Check(level="error", message=plan.error)) not in checks:  # compress_error
+                    checks.append(err)
                 try:
                     if pre := self.preflight(item):
                         checks += [Check(level="error", message=Message(**m)) for m in pre["errors"]]
@@ -296,6 +297,8 @@ class Store:
             except BadPath:
                 return Plan(steps=[], programs=plan.programs,
                             error=Message(code="source_resolves_outside_roots", params={"source": item.source}))
+        if plan.error is None and item.compress and self.archive_problem:
+            return Plan(steps=[], programs=plan.programs, error=self.archive_problem)
         if notes and plan.error is None:
             try:
                 pre = self.preflight(item)
@@ -305,8 +308,23 @@ class Store:
                 if pre:
                     plan.notes = ([Check(level="error", message=Message(**m)) for m in pre["errors"]]
                                   + [Check(level="warning", message=Message(**m)) for m in pre["notes"]])
+            if item.compress and any(under(item.source, r) for r in ("/media", "/backup")):
+                plan.notes.append(Check(level="warning", message=Message(code="compress_media")))
             plan.notes += overlaps(self, item)
         return plan
+
+    async def check_archive_tools(self):
+        """Once at start-up: GNU tar (busybox tar lacks what the archive steps use) and zstd, or archive_problem."""
+        lines: list[str] = []
+        try:
+            code = await self.exec(["tar", "--version"], lines.append)
+        except OSError:
+            code = -1
+        tool = ("tar" if code != 0 or not lines or "GNU tar" not in lines[0]
+                else "zstd" if shutil.which("zstd") is None else None)
+        self.archive_problem = Message(code="archive_tools_missing", params={"tool": tool}) if tool else None
+        if tool:
+            logging.getLogger("homebackup").warning("%s not found: items with compress on cannot run", tool)
 
     def type_ctx(self) -> dict:
         """What types get beyond the plan basics: the store clock and read-only, source-mapped file access."""

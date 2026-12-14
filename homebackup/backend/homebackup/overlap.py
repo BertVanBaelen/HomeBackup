@@ -1,7 +1,7 @@
 """Do two items write into the same place on the same target? (design §8)
 
-Footprint = the destinations of an item's rsync steps (taken from its real plan, so a type that writes somewhere
-else is judged by where it writes), relative to the mount. Only an *enabled* other item counts. A run of a deleting item
+Footprint = the destinations of an item's rsync steps, or its archive's folder (taken from its real plan, so a type
+that writes somewhere else is judged by where it writes), relative to the mount. Only an *enabled* other item counts. A run of a deleting item
 is blocked when its footprint is related to another's (equal, parent or child); everything else is a warning.
 """
 
@@ -39,11 +39,13 @@ def footprint(store, item: Item, target: Target) -> list[Dest]:
     if plan.error is None:
         mp = f"{store.mount_root.as_posix()}/{target.id}"
         for s in plan.steps:
-            if s.origin != "core" and s.argv[:1] == ["rsync"] and not s.skipped:
+            if s.role == "archive":  # one file in the item's folder, written by the core, never deleting
+                dests.append(Dest(_parts(item.target_path, fold), False))
+            elif s.origin != "core" and s.argv[:1] == ["rsync"] and not s.skipped:
                 rel = posixpath.normpath(s.argv[-1])[len(mp):]
                 dests.append(Dest(_parts(rel, fold), any(a.startswith("--delete") for a in s.argv)))
     if not dests:  # no plan to read: assume the plain copy of the target path
-        dests = [Dest(_parts(item.target_path, fold), item.delete)]
+        dests = [Dest(_parts(item.target_path, fold), item.delete and not item.compress)]
     return dests
 
 
