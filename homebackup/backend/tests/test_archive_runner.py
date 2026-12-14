@@ -1,0 +1,283 @@
+"""The runner executes a compressed plan: sweep, tar write, read-back, replace; every failure removes the partial."""
+
+import asyncio
+import errno
+import os
+
+import pytest
+
+from homebackup.models import Device, Message
+from homebackup.store import Store
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX file semantics")
+
+ID = "it5"  # ha-config, SMB target tg3, target_path "homeassistant"
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
+    s.cfg.config.items[4] = s.items[ID].model_copy(update={"compress": True})
+    return s
+
+
+def folder(store, rel="homeassistant"):
+    return store.mount_root / "tg3" / rel
+
+
+def previous(store, data=b"OLD-ARCHIVE"):
+    f = folder(store)
+    f.mkdir(parents=True)
+    (f / f"{ID}.tar.zst").write_bytes(data)
+    return f / f"{ID}.tar.zst"
+
+
+def partials(store, rel="homeassistant"):
+    f = folder(store, rel)
+    return sorted(p.name for p in f.iterdir() if ".partial-" in p.name) if f.exists() else []
+
+
+def run(store, trigger="manual"):
+    return asyncio.run(store.runner.execute(ID, trigger))
+
+
+def tar_says(store, lines, code=None):
+    """The write step prints `lines` (after the fake's own output) and ends with `code`."""
+    real = store.exec
+
+    async def fake(argv, on_line, stdout_to=None):
+        result = await real(argv, on_line, stdout_to)
+        if argv[0] == "tar" and "-c" in argv:
+            for line in lines:
+                on_line(line)
+            return result if code is None else code
+        return result
+
+    store.exec = fake
+    return real
+
+
+def test_success_writes_the_archive_and_reports_sizes(store):
+    r = run(store)
+    final = folder(store) / f"{ID}.tar.zst"
+    assert r.status == "success" and r.message is None
+    assert final.read_bytes() == b"FAKE-TAR-ZST" and partials(store) == []
+    assert r.bytes == len(b"FAKE-TAR-ZST") and r.source_bytes == 10240 and r.files is None and r.exit_code == 0
+    assert [(s.role, s.exit_code) for s in r.steps] == [
+        ("mount", 0), (None, 0), ("sweep", 0), ("archive", 0), ("verify", 0), ("replace", 0), ("umount", 0)]
+    assert [c[0] for c in store.exec.calls] == ["mount", "df", "tar", "tar", "umount"]
+    assert store.history.get(r.id).source_bytes == 10240
+
+
+def test_success_replaces_a_previous_archive(store):
+    old = previous(store)
+    assert run(store).status == "success"
+    assert old.read_bytes() == b"FAKE-TAR-ZST" and partials(store) == []
+
+
+def test_tar_exit_1_is_a_warning_and_still_replaces(store):
+    old = previous(store)
+    store.exec.on_call = lambda argv: 1 if argv[0] == "tar" and "-c" in argv else None
+    r = run(store)
+    assert r.status == "warning" and r.message == Message(code="archive_inexact", params={"exit_code": 1})
+    assert old.read_bytes() == b"FAKE-TAR-ZST" and partials(store) == [] and r.exit_code == 1
+
+
+def test_tar_exit_2_fails_and_keeps_the_previous_archive(store):
+    old = previous(store)
+    store.exec.on_call = lambda argv: 2 if argv[0] == "tar" and "-c" in argv else None
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code="archive_failed", params={"exit_code": 2})
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+    assert ["tar", "--force-local", "--zstd", "-t"] not in [c[:4] for c in store.exec.calls]  # never verified
+    assert store.exec.calls[-1][0] == "umount"
+
+
+@pytest.mark.parametrize("line, code", [
+    ("zstd: error 70 : Write error : cannot write block : No space left on device", "archive_no_space"),
+    ("tar: -: Cannot write: File too large", "archive_too_large"),
+])
+def test_tar_write_errors_get_their_own_message(store, line, code):
+    old = previous(store)
+    tar_says(store, [line, "tar: Child returned status 70"], 2)
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code=code)
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+
+
+def test_a_full_disk_found_when_flushing_is_no_space(store, monkeypatch):
+    old = previous(store)
+
+    def full(fd):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code="archive_no_space")
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+
+
+def test_a_failed_read_back_never_replaces(store):
+    old = previous(store)
+    store.exec.on_call = lambda argv: 2 if argv[0] == "tar" and "-t" in argv else None  # mount has -t too
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code="archive_verify_failed", params={"exit_code": 2})
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+    assert next(s for s in r.steps if s.role == "replace").exit_code is None
+
+
+def test_a_linked_item_folder_is_refused(store, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    folder(store).parent.mkdir(parents=True)
+    folder(store).symlink_to(outside)
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code="archive_folder_unsafe", params={"path": "homeassistant"})
+    assert list(outside.iterdir()) == [] and "tar" not in [c[0] for c in store.exec.calls]
+    assert store.exec.calls[-1][0] == "umount"
+
+
+def test_a_missing_nested_folder_is_created(store):
+    store.cfg.config.items[4] = store.items[ID].model_copy(update={"target_path": "/a/b/"})
+    r = run(store)
+    assert r.status == "success"
+    assert (folder(store, "a/b") / f"{ID}.tar.zst").read_bytes() == b"FAKE-TAR-ZST" and partials(store, "a/b") == []
+
+
+def test_sweep_removes_only_this_items_leftovers(store):
+    f = folder(store)
+    f.mkdir(parents=True)
+    (f / f"{ID}.tar.zst.partial-dead").write_bytes(b"stale")
+    (f / "other.tar.zst.partial-1").write_bytes(b"not ours")
+    r = run(store)
+    assert r.status == "success" and partials(store) == ["other.tar.zst.partial-1"]
+    assert any(f"{ID}.tar.zst.partial-dead" in line.msg for line in store.history.read_log(r.id))
+
+
+def drive(store, filesystem):
+    store.exec.devices = [Device(device="/dev/sda2", uuid="3E4F-91AB", filesystem=filesystem)]
+    store.cfg.config.targets[0] = store.targets["tg1"].model_copy(update={"filesystem": "auto", "min_free_bytes": 0})
+    store.cfg.config.items[4] = store.items[ID].model_copy(update={"target_id": "tg1"})
+
+
+def test_a_vfat_drive_is_refused_after_mounting(store):
+    drive(store, "vfat")
+    r = run(store)
+    assert r.status == "failure"
+    assert r.message == Message(code="compress_vfat", params={"filesystem": "vfat", "target": "usb-stick"})
+    assert "tar" not in [c[0] for c in store.exec.calls] and store.exec.calls[-1][0] == "umount"
+    assert not (store.mount_root / "tg1" / "homeassistant").exists()
+
+
+def test_an_exfat_drive_runs_and_the_fstype_answer_is_not_a_device(store):
+    drive(store, "exfat")
+    r = run(store)
+    assert r.status == "success"
+    assert ["mount", "-o", "rw,noatime", "/dev/sda2"] == store.exec.calls[1][:4]
+    assert ["blkid", "-s", "TYPE", "-o", "value", "/dev/sda2"] in store.exec.calls
+
+
+def test_a_failing_fstype_step_fails_the_run(store):
+    drive(store, "exfat")
+    store.exec.on_call = lambda argv: 7 if argv[1:3] == ["-s", "TYPE"] else None
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code="step_failed", params={"step": 3, "exit_code": 7})
+
+
+def test_dry_run_changes_nothing_on_the_target(store):
+    previous(store)
+    (folder(store) / "other.tar.zst.partial-1").write_bytes(b"x")
+    (folder(store) / f"{ID}.tar.zst.partial-dead").write_bytes(b"x")
+
+    def tree():
+        return sorted((str(p), p.read_bytes() if p.is_file() else None) for p in store.mount_root.rglob("*"))
+
+    before = tree()
+    r = run(store, "dry_run")
+    assert r.status == "success" and tree() == before
+    assert "tar" not in [c[0] for c in store.exec.calls]
+    msgs = [line.msg for line in store.history.read_log(r.id)]
+    assert f"Dry run: would write {folder(store)}/{ID}.tar.zst (replaces 11 bytes)" in msgs
+
+
+def test_dry_run_without_a_previous_archive(store):
+    r = run(store, "dry_run")
+    msgs = [line.msg for line in store.history.read_log(r.id)]
+    assert f"Dry run: would write {folder(store)}/{ID}.tar.zst (no previous archive)" in msgs
+    assert not folder(store).exists()
+
+
+def test_cancel_while_tar_writes_removes_the_partial(store):
+    old = previous(store)
+    real = store.exec
+    writing = asyncio.Event()
+
+    async def slow(argv, on_line, stdout_to=None):
+        if argv[0] == "tar" and "-c" in argv:
+            os.write(stdout_to, b"HALF")
+            writing.set()
+            await asyncio.Event().wait()  # until cancelled
+        return await real(argv, on_line, stdout_to)
+
+    store.exec = slow
+
+    async def go():
+        task = asyncio.create_task(store.runner.execute(ID, "manual"))
+        store.runner._task = task
+        await asyncio.wait_for(writing.wait(), 10)
+        assert len(partials(store)) == 1
+        store.runner.cancel(store.runner.current.id)
+        return await task
+
+    r = asyncio.run(go())
+    assert r.status == "failure" and r.message.code == "cancelled"
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == [] and real.calls[-1][0] == "umount"
+
+
+def test_an_unexpected_error_after_writing_removes_the_partial(store, monkeypatch):
+    old = previous(store)
+    monkeypatch.setattr("homebackup.archive.replace", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
+    r = run(store)
+    assert r.status == "failure" and r.message.code == "step_failed"
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+
+
+def test_a_failed_replace_is_reported(store, monkeypatch):
+    previous(store)
+
+    def refuse(*a):
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr("homebackup.archive.replace", refuse)
+    r = run(store)
+    assert r.status == "failure"
+    assert r.message == Message(code="archive_replace_failed", params={"reason": "Input/output error"})
+    assert partials(store) == []
+
+
+def test_a_partial_name_taken_is_refused_and_left_alone(store, monkeypatch):
+    monkeypatch.setattr("homebackup.archive.sweep", lambda dfd, item_id: [])  # someone else's file, same name
+    p = store.plan_for(store.items[ID])
+    name = next(s for s in p.steps if s.role == "verify").argv[-1].rsplit("/", 1)[1]
+    folder(store).mkdir(parents=True)
+    (folder(store) / name).write_bytes(b"theirs")
+    monkeypatch.setattr(store, "plan_for", lambda item, dry_run=False, notes=False: p)
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code="archive_partial_exists", params={"name": name})
+    assert (folder(store) / name).read_bytes() == b"theirs"
+
+
+def test_a_huge_stderr_line_without_totals_still_ends(store):
+    real = store.exec
+
+    async def noisy(argv, on_line, stdout_to=None):
+        if argv[0] == "tar" and "-c" in argv:
+            real.calls.append(argv)
+            os.write(stdout_to, b"Z")
+            on_line("x" * 200_000)
+            return 0
+        return await real(argv, on_line, stdout_to)
+
+    store.exec = noisy
+    r = run(store)
+    assert r.status == "success" and r.source_bytes is None and r.bytes == 1

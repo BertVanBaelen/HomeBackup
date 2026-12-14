@@ -1,3 +1,4 @@
+import errno
 import os
 
 import pytest
@@ -99,6 +100,27 @@ def test_replace_swaps_content(tmp_path):
         os.close(dfd)
 
 
+@pytest.mark.parametrize("code", sorted({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP}))  # equal on Linux
+def test_replace_tolerates_a_folder_that_cannot_be_synced(tmp_path, monkeypatch, code):
+    mount, dfd = _folder(tmp_path)
+    folder = mount / "a" / "b"
+    try:
+        (folder / "i.tar.zst.partial-1").write_bytes(b"new")
+
+        def no_sync(fd):
+            raise OSError(code, os.strerror(code))
+
+        monkeypatch.setattr(os, "fsync", no_sync)
+        archive.replace(dfd, "i.tar.zst.partial-1", "i.tar.zst")  # e.g. some SMB/FUSE mounts: the rename stands
+        assert (folder / "i.tar.zst").read_bytes() == b"new"
+        monkeypatch.setattr(os, "fsync", lambda fd: (_ for _ in ()).throw(OSError(errno.EIO, "I/O error")))
+        (folder / "i.tar.zst.partial-2").write_bytes(b"newer")
+        with pytest.raises(OSError):
+            archive.replace(dfd, "i.tar.zst.partial-2", "i.tar.zst")
+    finally:
+        os.close(dfd)
+
+
 def test_replace_refuses_directory_final(tmp_path):
     mount, dfd = _folder(tmp_path)
     folder = mount / "a" / "b"
@@ -142,6 +164,28 @@ def test_sweep_removes_only_own_partials(tmp_path):
                                    "i.tar.zst.partial-link"]
         assert sorted(p.name for p in folder.iterdir()) == [
             "i.tar.zst", "i.tar.zst.partial-x", "i2.tar.zst.partial-1", "notes.txt", "other.tar.zst.partial-1"]
+    finally:
+        os.close(dfd)
+
+
+def test_sweep_skips_an_entry_that_becomes_a_directory(tmp_path, monkeypatch):
+    mount, dfd = _folder(tmp_path)
+    folder = mount / "a" / "b"
+    try:
+        (folder / "i.tar.zst.partial-1").write_bytes(b"x")
+        (folder / "i.tar.zst.partial-2").write_bytes(b"x")
+        real = os.lstat
+
+        def swap(name, dir_fd=None):  # after the check, partial-1 is replaced by a directory
+            st = real(name, dir_fd=dir_fd)
+            if name == "i.tar.zst.partial-1":
+                os.unlink(name, dir_fd=dir_fd)
+                os.mkdir(name, dir_fd=dir_fd)
+            return st
+
+        monkeypatch.setattr(os, "lstat", swap)
+        assert archive.sweep(dfd, "i") == ["i.tar.zst.partial-2"]
+        assert (folder / "i.tar.zst.partial-1").is_dir()
     finally:
         os.close(dfd)
 

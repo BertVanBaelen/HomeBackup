@@ -318,7 +318,8 @@ class Store:
         lines: list[str] = []
         try:
             code = await self.exec(["tar", "--version"], lines.append)
-        except OSError:
+        except Exception as e:  # noqa: BLE001 - a broken exec means no usable tar; the add-on must still start
+            logging.getLogger("homebackup").warning("tar --version failed: %s: %s", type(e).__name__, e)
             code = -1
         tool = ("tar" if code != 0 or not lines or "GNU tar" not in lines[0]
                 else "zstd" if shutil.which("zstd") is None else None)

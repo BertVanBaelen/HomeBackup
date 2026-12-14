@@ -29,8 +29,6 @@ def open_folder(mount: str, rel: str, create: bool) -> int:
                     pass  # the open below checks what is there
             try:
                 nxt = os.open(part, flags, dir_fd=fd)
-            except FileNotFoundError:
-                raise
             except OSError as e:
                 if e.errno in (errno.ELOOP, errno.ENOTDIR):  # a link, or a file where a folder should be
                     raise ArchiveError("archive_folder_unsafe", {"path": rel}) from e
@@ -60,7 +58,11 @@ def replace(dfd: int, partial: str, final: str) -> None:
     except FileNotFoundError:
         pass
     os.rename(partial, final, src_dir_fd=dfd, dst_dir_fd=dfd)
-    os.fsync(dfd)
+    try:
+        os.fsync(dfd)
+    except OSError as e:  # some SMB/FUSE folders cannot be synced; the new archive is already in place
+        if e.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
 
 
 def sweep(dfd: int, item_id: str) -> list[str]:
@@ -73,7 +75,7 @@ def sweep(dfd: int, item_id: str) -> list[str]:
                 if stat.S_ISDIR(os.lstat(name, dir_fd=dfd).st_mode):
                     continue
                 os.unlink(name, dir_fd=dfd)
-            except FileNotFoundError:
+            except (FileNotFoundError, IsADirectoryError):  # gone, or turned into a directory since the lstat
                 continue
             removed.append(name)
     return removed

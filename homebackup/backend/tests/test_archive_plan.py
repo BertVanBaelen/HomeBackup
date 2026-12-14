@@ -184,6 +184,17 @@ def test_no_tar_at_all_fails_the_check(store, monkeypatch):
     assert store.archive_problem == Message(code="archive_tools_missing", params={"tool": "tar"})
 
 
+def test_a_broken_exec_fails_the_check_without_raising(store, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+
+    async def broken(argv, on_line, stdout_to=None):
+        raise RuntimeError("exec is broken")
+
+    store.exec = broken
+    asyncio.run(store.check_archive_tools())
+    assert store.archive_problem == Message(code="archive_tools_missing", params={"tool": "tar"})
+
+
 def test_missing_zstd_fails_the_check(store, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None if name == "zstd" else f"/usr/bin/{name}")
     asyncio.run(store.check_archive_tools())
