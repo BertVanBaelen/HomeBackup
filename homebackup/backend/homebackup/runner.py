@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 WARNING_EXITS = {23, 24}  # rsync: partial transfer / files vanished while copying
 TOTALS = re.compile(r"Total bytes written: (\d+)")  # tar --totals, on stderr
+UMOUNT_TRIES, UMOUNT_RETRY_S = 5, 1.0  # a busy target gets a few seconds before it counts as stuck
 
 
 class Conflict(Exception):
@@ -178,15 +179,16 @@ class Runner:
                     code, lines = await self._step(run, st, argv, log, pfd, shown)
                     failure = self._tar_failure(code, lines)
                     if failure is None:
-                        try:
-                            os.fsync(pfd)
+                        try:  # off the event loop: a multi-GB flush must not freeze the UI
+                            await self._off_loop(os.fsync, pfd)
                         except OSError as e:  # e.g. a share that reports the full disk only when flushing
-                            failure = (Message(code="archive_no_space") if e.errno == errno.ENOSPC
-                                       else Message(code="archive_too_large") if e.errno == errno.EFBIG
-                                       else Message(code="archive_failed", params={"exit_code": code}))
+                            failure = self._flush_failure(e, code)
                     run.bytes = os.fstat(pfd).st_size
-                    os.close(pfd)
-                    pfd = None
+                    fd, pfd = pfd, None  # Linux releases the fd even when close fails: never close it twice
+                    try:
+                        os.close(fd)
+                    except OSError as e:  # CIFS/NFS report deferred write errors here
+                        failure = failure or self._flush_failure(e, code)
                     run.exit_code = code
                     run.source_bytes = next((int(m[1]) for line in reversed(lines) if (m := TOTALS.search(line))), None)
                     if code == 1 and not failure:  # a file changed or vanished while tar read it: not an exact copy
@@ -273,7 +275,10 @@ class Runner:
             self._cancellable = False
             shutil.rmtree(tmp, ignore_errors=True)
             if pfd is not None:
-                os.close(pfd)
+                try:
+                    os.close(pfd)
+                except OSError as e:  # the partial is removed and the target unmounted all the same
+                    log("ERROR", f"Cannot close {partial}: {e}")
             if dfd is not None:  # closed before unmounting, or the mount stays busy
                 try:
                     if partial:
@@ -284,7 +289,11 @@ class Runner:
                 finally:
                     os.close(dfd)
             if umount and mounted:
-                code, _ = await self._step(run, umount, umount.argv, log)
+                for attempt in range(UMOUNT_TRIES):  # e.g. tar's zstd child holds the partial for up to ~1 s
+                    code, _ = await self._step(run, umount, umount.argv, log)
+                    if code == 0 or attempt == UMOUNT_TRIES - 1:
+                        break
+                    await asyncio.sleep(UMOUNT_RETRY_S)
                 if code != 0 and not failure:
                     failure = Message(code="umount_failed", params={"exit_code": code})
 
@@ -370,6 +379,28 @@ class Runner:
         if any("File too large" in line for line in lines):
             return Message(code="archive_too_large")
         return Message(code="archive_failed", params={"exit_code": code})
+
+    @staticmethod
+    def _flush_failure(e: OSError, code: int) -> Message:
+        if e.errno == errno.ENOSPC:
+            return Message(code="archive_no_space")
+        if e.errno == errno.EFBIG:
+            return Message(code="archive_too_large")
+        return Message(code="archive_failed", params={"exit_code": code})
+
+    @staticmethod
+    async def _off_loop(fn, *args):
+        """`fn` in a thread. A cancel waits for it to finish (its fd must stay open until then), then re-raises."""
+        fut = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+        cancelled = False
+        while not fut.done():
+            try:
+                await asyncio.wait([fut])  # never cancels `fut`, never raises its error
+            except asyncio.CancelledError:
+                cancelled = True
+        if cancelled:
+            raise asyncio.CancelledError
+        return fut.result()
 
     @staticmethod
     def _would_write(path: str) -> str:

@@ -3,9 +3,12 @@
 import asyncio
 import errno
 import os
+import threading
+import time
 
 import pytest
 
+from homebackup import archive
 from homebackup.models import Device, Message
 from homebackup.store import Store
 
@@ -207,8 +210,93 @@ def test_dry_run_without_a_previous_archive(store):
     assert not folder(store).exists()
 
 
-def test_cancel_while_tar_writes_removes_the_partial(store):
+def close_fails(monkeypatch, err):
+    """Closing the partial's fd raises `err` once (after releasing it, as Linux does): deferred CIFS/NFS errors."""
+    fds: list[int] = []
+    real_create, real_close = archive.create_partial, os.close
+
+    def create(dfd, name):
+        fds.append(real_create(dfd, name))
+        return fds[-1]
+
+    def close(fd):
+        real_close(fd)
+        if fds and fd == fds[0]:
+            fds.clear()  # the number is free again: the next fd to get it is not ours
+            raise OSError(err, os.strerror(err))
+
+    monkeypatch.setattr(archive, "create_partial", create)
+    monkeypatch.setattr(os, "close", close)
+
+
+@pytest.mark.parametrize("err, code", [(errno.ENOSPC, "archive_no_space"), (errno.EIO, "archive_failed")])
+def test_a_close_error_on_the_partial_still_cleans_up(store, monkeypatch, err, code):
     old = previous(store)
+    close_fails(monkeypatch, err)
+    r = run(store)
+    assert r.status == "failure" and r.message.code == code and r.ended is not None
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == [] and store.exec.calls[-1][0] == "umount"
+    assert store.history.get(r.id).status == "failure"
+
+
+def test_the_partial_is_flushed_off_the_event_loop(store, monkeypatch):
+    real, seen, ticks = os.fsync, [], [0]
+
+    def fsync(fd):
+        before = ticks[0]
+        time.sleep(0.2)
+        seen.append((threading.get_ident(), before, ticks[0]))
+        real(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+
+    async def go():
+        task = asyncio.create_task(store.runner.execute(ID, "manual"))
+        while not task.done():
+            ticks[0] += 1
+            await asyncio.sleep(0.01)
+        return await task
+
+    assert asyncio.run(go()).status == "success"
+    thread, before, after = seen[0]  # the partial's flush (the folder's own fsync in replace stays on the loop)
+    assert thread != threading.get_ident() and after > before
+
+
+def test_a_cancel_during_the_flush_waits_for_it_then_cleans_up(store, monkeypatch):
+    old = previous(store)
+    inside, release, real = threading.Event(), threading.Event(), os.fsync
+
+    def fsync(fd):
+        if not inside.is_set():
+            inside.set()
+            release.wait(10)
+        real(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+
+    async def go():
+        task = asyncio.create_task(store.runner.execute(ID, "manual"))
+        store.runner._task = task
+        assert await asyncio.wait_for(asyncio.to_thread(inside.wait, 10), 11)
+        store.runner.cancel(store.runner.current.id)
+        await asyncio.sleep(0.1)
+        assert not task.done() and len(partials(store)) == 1  # the fd stays open until the flush returns
+        release.set()
+        return await task
+
+    try:
+        r = asyncio.run(go())
+    finally:
+        release.set()
+    assert r.status == "failure" and r.message.code == "cancelled"
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == [] and store.exec.calls[-1][0] == "umount"
+
+
+@pytest.mark.parametrize("close_error", [False, True])
+def test_cancel_while_tar_writes_removes_the_partial(store, monkeypatch, close_error):
+    old = previous(store)
+    if close_error:  # the close in `finally` fails: the partial is still removed and the target unmounted
+        close_fails(monkeypatch, errno.EIO)
     real = store.exec
     writing = asyncio.Event()
 

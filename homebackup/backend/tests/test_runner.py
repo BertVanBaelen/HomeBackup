@@ -75,6 +75,33 @@ def test_cancel_stops_rsync_and_unmounts(tmp_path):
     assert store.exec.calls[-1][0] == "umount"
 
 
+def test_a_busy_target_is_unmounted_on_a_later_try(store, monkeypatch):
+    monkeypatch.setattr("homebackup.runner.UMOUNT_RETRY_S", 0)
+    tries = []
+
+    def busy_once(argv):
+        if argv[0] == "umount":
+            tries.append(argv)
+            return 32 if len(tries) == 1 else 0
+        return None
+
+    store.exec.on_call = busy_once
+    r = run(store, HA_CONFIG)
+    assert r.status == "success" and r.steps[-1].exit_code == 0
+    assert len(tries) == 2 and tries[0] == tries[1] == r.steps[-1].argv
+
+
+@pytest.mark.parametrize("rsync_exit, code", [(0, "umount_failed"), (11, "rsync_failed")])
+def test_a_stuck_target_is_tried_a_bounded_number_of_times(store, monkeypatch, rsync_exit, code):
+    from homebackup import runner
+    monkeypatch.setattr(runner, "UMOUNT_RETRY_S", 0)
+    store.exec.exit_codes["rsync"] = rsync_exit
+    store.exec.on_call = lambda argv: 32 if argv[0] == "umount" else None
+    r = run(store, HA_CONFIG)
+    assert r.status == "failure" and r.message.code == code
+    assert [c[0] for c in store.exec.calls].count("umount") == runner.UMOUNT_TRIES
+
+
 def test_retention_applied_after_a_run(store):
     store.cfg.config.settings.keep_runs = 3
     run(store, HA_CONFIG)
