@@ -79,6 +79,7 @@ export function PlanPreview() {
   const flagRows = flags.map((f) => [f, i18n.exists(`plan.flags.${f}`) ? t(`plan.flags.${f}`) : ''])
   if (flags.length > 0 && !flags.includes('--delete')) flagRows.push(['--delete', t('plan.no_delete')])
   const deviceStep = steps.find((s) => s.argv.some((a) => a.includes('{device}')))?.n
+  const archivePath = `${item.target_path.replace(/^\/+|\/+$/g, '')}/${item.id}.tar.zst`
   const hook = (r: Exclude<Result, 'running'>) => {
     const key = ({ success: 'on_success', warning: 'on_warning', failure: 'on_failure' } as const)[r]
     // Item hook: null = the Settings default, "" = none.
@@ -135,7 +136,7 @@ export function PlanPreview() {
               <span className="text-soft">{t('plan.how_source')}</span>
             </Section>
             <Section title={t('plan.origin_title')}>
-              <span className="text-soft">{t('plan.origin_text', { type: typeName(item.type) })}</span>
+              <span className="text-soft">{t(item.compress ? 'plan.origin_text_archive' : 'plan.origin_text', { type: typeName(item.type) })}</span>
               <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
                 {[{ label: t('plan.core'), cls: CORE, ns: coreSteps }, { label: typeName(item.type), cls: TYPE, ns: typeSteps }]
                   .filter((o) => o.ns.length > 0).map((o) => (
@@ -175,7 +176,7 @@ export function PlanPreview() {
           </div>
           <ol aria-label={t('plan.steps_title')} className="m-0 flex list-none flex-col gap-3 p-0">
             {steps.map((s) => {
-              const open = (wide || s.argv[0] === 'rsync') !== flipped.has(s.n)
+              const open = (wide || s.argv[0] === 'rsync' || s.role === 'archive') !== flipped.has(s.n)
               const toggle = () => setFlipped((f) => {
                 const n = new Set(f)
                 if (!n.delete(s.n)) n.add(s.n)
@@ -194,7 +195,7 @@ export function PlanPreview() {
                           {s.origin === 'core' ? t('plan.core') : typeName(s.origin)}
                         </span>
                         <span className="text-[13px] text-faint">
-                          {s.skipped || s.argv.length === 0 ? t('plan.skipped') : `${t('plan.n_commands', { count: 1 })} · ${s.argv[0]}`}
+                          {s.skipped ? t('plan.skipped') : s.argv.length === 0 ? t('plan.internal') : `${t('plan.n_commands', { count: 1 })} · ${s.argv[0]}`}
                         </span>
                       </span>
                     </span>
@@ -208,6 +209,7 @@ export function PlanPreview() {
                           {s.argv.join(' ')}
                         </code>
                         {s.n === deviceStep && <span className="text-[13px] text-faint">{t('plan.device_note')}</span>}
+                        {s.role === 'archive' && <span className="text-[13px] text-faint">{t('plan.archive_note', { path: archivePath })}</span>}
                       </div>
                     )}
                   </div>
@@ -222,7 +224,7 @@ export function PlanPreview() {
               {(['success', 'warning', 'failure'] as const).map((r) => (
                 <li key={r} className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <span className="min-w-[92px]"><StatusPill status={r} /></span>
-                  <span className="min-w-0 flex-[1_1_240px] text-soft">{t(`plan.result_${r}`)}</span>
+                  <span className="min-w-0 flex-[1_1_240px] text-soft">{t(`plan.result_${r}${item.compress ? '_archive' : ''}`)}</span>
                   <span className="shrink-0 text-[13px] text-faint">{hook(r)}</span>
                 </li>
               ))}

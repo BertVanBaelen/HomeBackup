@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from '@/i18n'
-import { mockApi, renderPage } from '@/test/render'
+import { api, mockApi, renderPage } from '@/test/render'
 import { History } from './History'
 
 beforeAll(() => i18n.changeLanguage('en'))
@@ -67,5 +67,31 @@ describe('empty states', () => {
     await userEvent.click(await screen.findByRole('tab', { name: /^Waarschuwing/ }))
     expect(await screen.findByRole('heading', { name: 'Geen runs voor deze filter' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Alle runs tonen' })).toBeInTheDocument()
+  })
+})
+
+describe('compressed runs', () => {
+  const page = api['runs?limit=12'] as { runs: object[]; total: number; counts: object }
+  const run = (id: string, over: object) => ({
+    id, item_id: 'it5', trigger: 'scheduled', status: 'success', started: '2026-11-10T01:30:00+01:00', ended: '2026-11-10T01:32:00+01:00',
+    files: null, bytes: 1288490188, source_bytes: 5368709120, deleted: null, exit_code: 0, message: null, ...over,
+  })
+  const show = (runs: object[]) => {
+    mockApi({ 'runs?limit=12': { ...page, runs, total: runs.length } })
+    renderPage(<History />)
+  }
+
+  test('show the archive size, and "about N %" only when the source size is known', async () => {
+    show([run('it5-a', {}), run('it5-b', { source_bytes: null, started: '2026-11-09T01:30:00+01:00' })])
+    expect((await screen.findAllByText('Archive · 1.2 GB · about 24 %')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Archive · 1.2 GB').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/0 files/)).not.toBeInTheDocument()
+  })
+
+  test('a failed run shows nothing copied, not the size of the thrown-away partial file', async () => {
+    show([run('it5-c', { status: 'failure', exit_code: 2, message: { code: 'archive_no_space', params: {} } })])
+    expect((await screen.findAllByText('The target ran out of space while writing the archive. The previous archive is untouched.')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Nothing copied').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Archive ·/)).not.toBeInTheDocument()
   })
 })

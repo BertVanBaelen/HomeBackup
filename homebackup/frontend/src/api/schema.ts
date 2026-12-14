@@ -575,6 +575,11 @@ export interface components {
              * @default false
              */
             delete: boolean;
+            /**
+             * Compress
+             * @default false
+             */
+            compress: boolean;
             /** Schedule */
             schedule: string;
             /** @default {} */
@@ -632,6 +637,11 @@ export interface components {
              * @default false
              */
             delete: boolean;
+            /**
+             * Compress
+             * @default false
+             */
+            compress: boolean;
             /** Schedule */
             schedule: string;
             /** @default {} */
@@ -743,6 +753,8 @@ export interface components {
             files?: number | null;
             /** Bytes */
             bytes?: number | null;
+            /** Source Bytes */
+            source_bytes?: number | null;
             /** Deleted */
             deleted?: number | null;
             /** Exit Code */
@@ -792,6 +804,8 @@ export interface components {
             files?: number | null;
             /** Bytes */
             bytes?: number | null;
+            /** Source Bytes */
+            source_bytes?: number | null;
             /** Deleted */
             deleted?: number | null;
             /** Exit Code */
@@ -868,7 +882,7 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: ("mount" | "umount") | null;
+            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace") | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**
@@ -892,7 +906,7 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: ("mount" | "umount") | null;
+            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace") | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**

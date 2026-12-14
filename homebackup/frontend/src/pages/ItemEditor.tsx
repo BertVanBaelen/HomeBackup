@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
-  type BackupType, type Item, type Result, type Settings, type TargetView,
+  type BackupType, type Item, type Message, type Result, type Settings, type TargetView,
   fieldErrors, useDeleteItem, useDryRun, useItem, useItemCheck, useSaveItem, useScripts, useSettings, useStatus,
   useTargets, useTypes,
 } from '@/api/client'
@@ -41,7 +41,7 @@ export function ItemEditor() {
   if ((id && !item) || !types || !targets || !settings || !scripts) return <p className="text-faint">{t('common.loading')}</p>
   const initial: Item = item ?? {
     id: '', name: '', enabled: true, type: 'rsync', source: '', target_id: targets[0]?.id ?? '', target_path: '',
-    include_thumbs: false, delete: false, schedule: '0 3 * * *', hooks: { on_success: null, on_warning: null, on_failure: null },
+    include_thumbs: false, delete: false, compress: false, schedule: '0 3 * * *', hooks: { on_success: null, on_warning: null, on_failure: null },
   }
   return <Editor key={id ?? 'new'} initial={initial} types={types} targets={targets} settings={settings} scripts={scripts} />
 }
@@ -71,6 +71,12 @@ function Editor({ initial, types, targets, settings, scripts }: {
   const type = types.find((x) => x.id === form.type)
   const overlaps = check?.checks.filter((c) => c.message.code.startsWith('overlap_')) ?? []
   const blocked = overlaps.some((c) => c.level === 'error')
+  // the same rules the server refuses a save for (compress_error), so the switch can say why it is off
+  const target = targets.find((x) => x.id === form.target_id)
+  const compressWhy: Message | null = form.type !== 'rsync' ? { code: 'compress_type', params: { type: form.type } }
+    : form.delete ? { code: 'compress_delete', params: {} }
+    : target?.kind === 'drive' && target.filesystem === 'vfat' ? { code: 'compress_vfat', params: { filesystem: 'vfat', target: target.name } }
+    : null
   let when: string | null = null
   try { when = scheduleText(form.schedule) } catch { /* invalid cron: the check lists it */ }
 
@@ -221,6 +227,26 @@ function Editor({ initial, types, targets, settings, scripts }: {
               {t(form.delete ? 'editor.mirror' : 'editor.safe')}
             </span>
           </section>
+
+          <section aria-labelledby="ed-archive" className={cn(section, 'gap-3')}>
+            <h2 id="ed-archive" className={h2}>{t('editor.archive')}</h2>
+            <div className="flex min-h-11 items-center justify-between gap-4">
+              <span id="ed-compress" className="font-semibold">{t('editor.compress_label')}</span>
+              {/* an item that is already on can always be turned off, even when it stopped being eligible */}
+              <Switch on={form.compress} disabled={!!compressWhy && !form.compress} labelledBy="ed-compress" describedBy="ed-compress-note"
+                onClick={() => set({ compress: !form.compress })} />
+            </div>
+            <div id="ed-compress-note" className="flex flex-col gap-2">
+              <span className={hint}>{t('editor.compress_hint')}</span>
+              {compressWhy && <span className={form.compress ? err : hint}>{msg(compressWhy)}</span>}
+              {form.compress && (
+                <>
+                  <span className={hint}>{t('editor.compress_latest')}</span>
+                  <span className={hint}>{t('editor.compress_live')}</span>
+                </>
+              )}
+            </div>
+          </section>
         </div>
 
         <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-4">
@@ -341,9 +367,11 @@ function Field({ id, label, hint: h, error, children }: { id: string; label: str
   )
 }
 
-function Switch({ on, warn, disabled, labelledBy, onClick }: { on: boolean; warn?: boolean; disabled?: boolean; labelledBy: string; onClick?: () => void }) {
+function Switch({ on, warn, disabled, labelledBy, describedBy, onClick }: {
+  on: boolean; warn?: boolean; disabled?: boolean; labelledBy: string; describedBy?: string; onClick?: () => void
+}) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-labelledby={labelledBy} onClick={onClick} disabled={disabled}
+    <button type="button" role="switch" aria-checked={on} aria-labelledby={labelledBy} aria-describedby={describedBy} onClick={onClick} disabled={disabled}
       className="inline-flex h-11 disabled:opacity-50 w-14 shrink-0 items-center justify-center border-0 bg-transparent p-0">
       <span className={cn('flex h-8 w-[52px] items-center rounded-full p-[3px]',
         on ? 'justify-end' : 'justify-start', on ? (warn ? 'bg-[#b45309]' : 'bg-brand') : 'bg-field-line')}>

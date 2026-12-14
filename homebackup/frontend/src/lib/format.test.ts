@@ -1,5 +1,5 @@
 import i18n from '@/i18n'
-import { bytes, dayLabel, duration, scheduleText } from './format'
+import { archivePct, bytes, dayLabel, duration, isArchive, scheduleText } from './format'
 
 const tz = 'Europe/Brussels'
 const now = new Date('2026-11-10T14:09:00+01:00')
@@ -24,6 +24,20 @@ describe('english', () => {
     expect(duration(42)).toBe('42 s')
     expect(duration(18 * 60)).toBe('18 min')
     expect(duration(107 * 60)).toBe('1 h 47 min')
+  })
+
+  test('a compressed run is the one with a size and no file count, and a failed one wrote nothing', () => {
+    expect(isArchive({ status: 'success', files: null, bytes: 5 })).toBe(true)
+    expect(isArchive({ status: 'success', files: 1204, bytes: 5 })).toBe(false)
+    expect(isArchive({ status: 'success', files: null, bytes: null })).toBe(false)
+    expect(isArchive({ status: 'failure', files: null, bytes: 5 })).toBe(false)
+  })
+
+  test('the archive ratio rounds, never reads 0 %, and is null without a source size', () => {
+    expect(archivePct({ status: 'success', bytes: 1288490188, source_bytes: 5368709120 })).toBe(24)
+    expect(archivePct({ status: 'success', bytes: 1, source_bytes: 1_000_000 })).toBe(1)
+    expect(archivePct({ status: 'success', bytes: 100, source_bytes: 0 })).toBeNull()
+    expect(archivePct({ status: 'success', bytes: 100, source_bytes: null })).toBeNull()
   })
 
   test('schedule wording', () => {

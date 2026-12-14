@@ -1532,6 +1532,11 @@
       "title": "Delete",
       "default": false
      },
+     "compress": {
+      "type": "boolean",
+      "title": "Compress",
+      "default": false
+     },
      "schedule": {
       "type": "string",
       "title": "Schedule"
@@ -1675,6 +1680,11 @@
      "delete": {
       "type": "boolean",
       "title": "Delete",
+      "default": false
+     },
+     "compress": {
+      "type": "boolean",
+      "title": "Compress",
       "default": false
      },
      "schedule": {
@@ -1999,6 +2009,17 @@
       ],
       "title": "Bytes"
      },
+     "source_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Bytes"
+     },
      "deleted": {
       "anyOf": [
        {
@@ -2146,6 +2167,17 @@
        }
       ],
       "title": "Bytes"
+     },
+     "source_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Bytes"
      },
      "deleted": {
       "anyOf": [
@@ -2351,7 +2383,12 @@
         "type": "string",
         "enum": [
          "mount",
-         "umount"
+         "umount",
+         "fstype",
+         "sweep",
+         "archive",
+         "verify",
+         "replace"
         ]
        },
        {
@@ -2435,7 +2472,12 @@
         "type": "string",
         "enum": [
          "mount",
-         "umount"
+         "umount",
+         "fstype",
+         "sweep",
+         "archive",
+         "verify",
+         "replace"
         ]
        },
        {
