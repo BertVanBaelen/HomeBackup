@@ -128,7 +128,7 @@ def tar_error(argv: list[str], source: str, mount: str) -> Message | None:
         elif tok.startswith("-"):
             return Message(code="argv_not_allowed", params={"program": "tar", "option": tok, "hint": ""})
         else:
-            operands.append(tok)
+            operands.append(tok if dirs else "")  # -C is positional: an operand before it is read from the cwd
         i += 1
 
     def shape(reason: str) -> Message:

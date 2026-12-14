@@ -82,6 +82,7 @@ def _without(argv: list[str], *drop: str) -> list[str]:
     (WRITE[:-1] + ["/etc"], "operands"),
     (WRITE[:-1] + [".", ".."], "operands"),
     (WRITE[:-1], "operands"),
+    (WRITE[:7] + [".", "-C", SRC], "operands"),
     (READ + ["etc"], "operands"),
     (READ + ["--totals"], "mode"),
     (READ + ["--exclude=*.log"], "mode"),
@@ -96,7 +97,9 @@ def test_refused_shape(argv, reason):
 
 
 def test_read_back_name_with_colon_is_refused():
-    assert tar_error(READ[:-1] + ["/mnt/hb/tg1/host:x"], SRC, MOUNT) is not None
+    err = tar_error(READ[:-1] + ["/mnt/hb/tg1/host:x"], SRC, MOUNT)
+    assert err is not None
+    assert (err.code, err.params) == ("tar_shape", {"reason": "file"})
 
 
 def test_value_option_without_value_is_refused():
