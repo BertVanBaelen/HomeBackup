@@ -84,6 +84,30 @@ entities:
     format: relative
 ```
 
+## Compress: one archive instead of a copy (version 0.7)
+
+An item with **Compress** on stores its source as one `tar.zst` file on the target instead of copying it file by file, to save space. The file is `<item id>.tar.zst` in the item's folder on the target (*Target path*; the plan preview shows the exact name) and holds the contents of the source folder. Switch it on in the item editor, then look at the plan preview and try a *Dry run*.
+
+- **What it suits.** Many small, compressible files: the Home Assistant configuration, documents. Photos, videos, Immich's library and Home Assistant's own backups are already compressed and barely shrink; for a source under `/media` or `/backup` the editor and the plan preview say so (you can still save the item). Keep a normal copy for those.
+- **Latest only.** There is one archive per item and every run replaces it, so there is no older version to go back to. A damaged source overwrites the only good archive on the next run. The new archive is written next to the old one under a temporary name (`<item id>.tar.zst.partial-…`), read back completely, and only then renamed over the old one. A run that fails, is cancelled or whose archive does not read back removes its temporary file and leaves the previous archive as it was. A leftover temporary file of an earlier run (for example when the add-on was stopped) is removed at the start of the next run; only this item's.
+- **Free space.** For a moment both archives exist, so the target needs free space for about one more archive. A full target fails the run and keeps the previous archive.
+- **Live files.** HomeBackup does not stop Home Assistant or dump its database. When a file changes while tar reads it, as a running database can, tar exits with 1 and the run ends as a **Warning**, not a Success, because the archive is not an exact copy. That archive still replaces the previous one once it reads back. Any other tar error is a Failure.
+- **Which items.** Only the built-in *rsync* (Generic) type, and never together with *Delete on the target*: Immich and your own types cannot compress, and the editor says why the switch is unavailable. An item id may only hold letters, digits, `_` and `-`.
+- **Which targets.** A drive formatted as FAT32 (`vfat`) is refused, because a file there cannot be larger than 4 GiB; the message names exFAT or ext4 instead. A drive whose filesystem is set to *auto* is checked after it is mounted. A file that is too large for a share or drive fails the run with its own message.
+- **Sizes.** Run details and History show the archive's size, and "about N %" (the archive's share of the source) when tar reported the size it read. That ratio is approximate: tar counts the uncompressed stream (file bytes plus its own headers and padding). In a hook, `files` is `0` and `bytes` is the archive's size.
+- **Dry run** mounts the target and writes nothing: no archive, no temporary file, nothing removed. Its log says which archive a real run would write and which file it would replace.
+- **Overlap.** An archive counts as being in its folder, so another item that writes into the same folder is reported like two copies into one folder. A compressed item never counts as deleting.
+- **A deleted item's archive stays** on the target. HomeBackup never deletes it; remove the file yourself when you no longer need it.
+- **Restoring.** HomeBackup cannot restore an archive yet (restore is planned for 0.8). Any tool that reads `tar.zst` opens it.
+- **In the image.** The add-on image holds GNU tar and zstd. HomeBackup checks at start-up that `tar` is GNU tar and that `zstd` exists; if not, items with Compress on are refused with a message and every other item runs as before.
+- **Not in this version.** Zip, encryption, older versions (keep *N* archives) and incremental archives.
+
+### Known limits
+
+- **Not yet tried on a real device.** No compressed item has been run on a real Home Assistant yet (a USB exFAT and an ext4 drive, an SMB share), the compression ratio of a real Home Assistant configuration folder with its database has not been measured, and the add-on image has not been run on aarch64 or built from the real Home Assistant base image by hand (CI builds it for amd64 and checks that GNU tar and zstd are in it; no aarch64 image is built). What was measured is in [docs/VERIFICATION.md](https://github.com/BertVanBaelen/HomeBackup/blob/main/docs/VERIFICATION.md): on Alpine 3.24.4 (amd64) `apk add tar zstd` gives GNU tar 1.35, first in `PATH`, and zstd 1.6.0, and adds 4320 KiB to the image.
+- **tar's messages are matched in English.** "No space left on device" and "File too large" are recognised by their English text. If tar ever printed another language, such a run would still fail and keep the previous archive, but with the general message "tar failed with exit code N" instead of the specific one.
+- **A cancelled run needs a moment.** The `zstd` process that tar starts can outlive a cancelled tar by up to about a second and keeps the target busy. HomeBackup retries the unmount up to 5 times, 1 second apart. A target that stays busy for longer stays mounted until the next run or a restart of the add-on; the run log shows the failed unmount, and a run that was otherwise fine ends as a Failure ("Could not unmount the target").
+
 ## Upgrades, downgrades and backups
 
 - **What a Home Assistant backup of this add-on contains.** Both of its folders:
@@ -91,11 +115,11 @@ entities:
   - the **private data folder** (`/data`): the **share credentials** (`secrets/`, the passwords of your SMB shares), the **run history** (`history.db` and the run logs in `logs/`) and your type approvals.
 - **Home Assistant backups are encrypted by default.** Because a backup holds your share passwords, keep that encryption on and keep the backup's encryption key safe.
 - **Upgrading** keeps all of this: a config file written by any released version (0.3.0 onward) loads unchanged and is only rewritten when you save.
-- **Downgrading.** From 0.6.0 on, a version that finds a `homebackup.yaml` written by a newer HomeBackup (a higher `version` in the file) refuses it: it does not load it, runs with an empty configuration (nothing runs, no schedule fires), refuses every save and never overwrites the file. Settings shows that a newer HomeBackup wrote it, with the file's config version and the highest one this version reads. Install the newer version again, or restore the backup made before the upgrade. Versions 0.5.0 and older do not have this guard: they load a newer file, silently drop the settings they do not know and erase them on their next save.
+- **Downgrading.** From 0.6.0 on, a version that finds a `homebackup.yaml` written by a newer HomeBackup (a higher `version` in the file) refuses it: it does not load it, runs with an empty configuration (nothing runs, no schedule fires), refuses every save and never overwrites the file. Settings shows that a newer HomeBackup wrote it, with the file's config version and the highest one this version reads. Install the newer version again, or restore the backup made before the upgrade. This applies to going from 0.7.0 back to 0.6.0: 0.7.0 writes config version 2 (it has the Compress option) the first time you save, and 0.6.0 reads only version 1. Versions 0.5.0 and older do not have this guard: they load a newer file, silently drop the settings they do not know and erase them on their next save.
 
 ## Why the add-on needs privileges
 
-HomeBackup mounts your USB drives (found by UUID or label) and SMB/NFS shares itself, under `/mnt/hb/` inside the add-on. Mounting needs `SYS_ADMIN`, access to the block devices (`full_access`, `udev`), and AppArmor turned off. This lowers the add-on's security rating. HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync` and `find`, never through a shell, and it never writes to a source. Share passwords are stored in the add-on's private `/data` folder, never in `homebackup.yaml` or a log.
+HomeBackup mounts your USB drives (found by UUID or label) and SMB/NFS shares itself, under `/mnt/hb/` inside the add-on. Mounting needs `SYS_ADMIN`, access to the block devices (`full_access`, `udev`), and AppArmor turned off. This lowers the add-on's security rating. HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync`, `find` and, for items with Compress on, `tar` (which starts `zstd`), never through a shell, and it never writes to a source. Share passwords are stored in the add-on's private `/data` folder, never in `homebackup.yaml` or a log.
 
 ## Access
 

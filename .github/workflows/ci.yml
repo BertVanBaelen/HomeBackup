@@ -108,3 +108,13 @@ jobs:
           done
           docker logs hb
           exit 1
+      # The Compress option needs GNU tar. On plain Alpine 3.24 `tar` is a BusyBox link until `apk add tar` replaces it
+      # (docs/VERIFICATION.md); the real HA base image could not be pulled by hand, so this step is its check.
+      # --entrypoint tar finds the program through the image's own PATH: it proves GNU tar is the one first in PATH.
+      # Runs on amd64 only (the only image CI builds). zstd is the compressor tar starts for --zstd.
+      - name: GNU tar and zstd are in the image
+        run: |
+          out=$(docker run --rm --entrypoint tar homebackup-ci --version)
+          echo "$out"
+          echo "$out" | head -n 1 | grep -F 'GNU tar' || { echo "tar in the image is not GNU tar"; exit 1; }
+          docker run --rm --entrypoint zstd homebackup-ci --version

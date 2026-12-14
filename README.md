@@ -4,7 +4,7 @@ A Home Assistant add-on that backs up Home Assistant, Immich and media to USB dr
 
 [![Add repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FBertVanBaelen%2FHomeBackup)
 
-Status: **0.6.0**. Items run for real with rsync (Generic and Immich), on schedules, with hooks, your own backup types and an overlap check, and each item shows up in Home Assistant as sensors. What changed per version: [CHANGELOG](homebackup/CHANGELOG.md); how to use it: [DOCS](homebackup/DOCS.md). This version is tested by unit tests, an accessibility matrix and CI; the checks on a real Home Assistant are still being done ([docs/VERIFICATION.md](docs/VERIFICATION.md)). See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
+Status: **0.7.0**. Items run for real with rsync (Generic and Immich), on schedules, with hooks, your own backup types and an overlap check, each item shows up in Home Assistant as sensors, and an item can be stored as one compressed archive (`tar.zst`, latest only). What changed per version: [CHANGELOG](homebackup/CHANGELOG.md); how to use it: [DOCS](homebackup/DOCS.md). This version is checked by unit tests and CI (backend, frontend, accessibility matrix, image build); the Compress option has not been tried on a real Home Assistant or on aarch64 yet ([docs/VERIFICATION.md](docs/VERIFICATION.md)). See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Layout
 | Path | What |
