@@ -1,0 +1,86 @@
+"""Archive files on an untrusted target: every operation goes through a directory fd and never follows a link.
+
+POSIX only (the add-on runs on Linux); the O_* constants are read inside the functions so the module imports on
+Windows too."""
+
+import errno
+import os
+import stat
+
+
+class ArchiveError(Exception):
+    def __init__(self, code: str, params: dict):
+        super().__init__(code, params)
+        self.code, self.params = code, params
+
+
+def open_folder(mount: str, rel: str, create: bool) -> int:
+    """Directory fd for `<mount>/<rel>`, opened one component at a time without following links."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(mount, os.O_RDONLY | os.O_DIRECTORY)  # the mount point is ours, the folders below are not
+    try:
+        for part in [p for p in rel.split("/") if p]:
+            if part in (".", ".."):
+                raise ArchiveError("archive_folder_unsafe", {"path": rel})
+            if create:
+                try:
+                    os.mkdir(part, 0o755, dir_fd=fd)  # never follows: an existing link or file is EEXIST
+                except FileExistsError:
+                    pass  # the open below checks what is there
+            try:
+                nxt = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                raise
+            except OSError as e:
+                if e.errno in (errno.ELOOP, errno.ENOTDIR):  # a link, or a file where a folder should be
+                    raise ArchiveError("archive_folder_unsafe", {"path": rel}) from e
+                raise
+            os.close(fd)
+            fd = nxt
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def create_partial(dfd: int, name: str) -> int:
+    try:
+        return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+    except OSError as e:
+        if isinstance(e, FileExistsError) or e.errno == errno.ELOOP:
+            raise ArchiveError("archive_partial_exists", {"name": name}) from e
+        raise
+
+
+def replace(dfd: int, partial: str, final: str) -> None:
+    """Renames `partial` over `final` (a link at `final` is replaced, not followed), then syncs the folder."""
+    try:
+        if stat.S_ISDIR(os.lstat(final, dir_fd=dfd).st_mode):
+            raise ArchiveError("archive_replace_failed", {"reason": "not a file"})
+    except FileNotFoundError:
+        pass
+    os.rename(partial, final, src_dir_fd=dfd, dst_dir_fd=dfd)
+    os.fsync(dfd)
+
+
+def sweep(dfd: int, item_id: str) -> list[str]:
+    """Removes this item's leftover partial files (never another item's, never a directory)."""
+    prefix = f"{item_id}.tar.zst.partial-"
+    removed = []
+    for name in os.listdir(dfd):
+        if name.startswith(prefix):
+            try:
+                if stat.S_ISDIR(os.lstat(name, dir_fd=dfd).st_mode):
+                    continue
+                os.unlink(name, dir_fd=dfd)
+            except FileNotFoundError:
+                continue
+            removed.append(name)
+    return removed
+
+
+def remove_partial(dfd: int, name: str) -> None:
+    try:
+        os.unlink(name, dir_fd=dfd)
+    except FileNotFoundError:
+        pass
