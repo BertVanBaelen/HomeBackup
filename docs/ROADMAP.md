@@ -10,7 +10,7 @@ HomeBackup is a Home Assistant add-on that copies HA data, Immich and media to U
 | 3 | 0.3.0 | Backup engine: plan and run ✅ | `add-real-backups` |
 | 4 | 0.4.0 | Schedules, conflicts, hooks ✅ | `add-scheduler`, `add-hooks` |
 | 5 | 0.5.0 | Immich preset, user types, overlap ✅ | `add-immich-type`, `add-user-types`, `add-overlap-check` |
-| 6 | 0.6.0 | Real-device checks, hardening, HA integration and polish | `release-0-6` |
+| 6 | 0.6.0 | Real-device checks, hardening, HA integration and polish ✅ | `release-0-6` |
 | 7 | 0.7.0 | Archive output (zip/tar): space saving | analysis, change `add-archive-output` written |
 | 8 | 0.8.0 | Restore: copy all items back | analysis, change `add-restore` written |
 | 9 | 0.9.0 | Cloud targets: Cloudflare R2, Hetzner Storage Box | analysis, change `add-cloud-targets` written |
@@ -61,7 +61,7 @@ Goal: the Immich type as designed.
 - Recent mode (window in months/days, per-user library folders with `-R`), Full mode, ordering (DB dumps first), thumbnails and encoded video optional.
 - Overlap check between items that share a destination.
 
-## Phase 6: Real-device checks, hardening, HA integration and polish (0.6.0)
+## Phase 6: Real-device checks, hardening, HA integration and polish (0.6.0) ✅
 Planned as one OpenSpec change, `release-0-6` (see its `tasks.md`).
 - First, verify phases 3 to 5 on a real Home Assistant. Every earlier change still lists "check on a real HA instance" as an open follow-up; results go in `docs/VERIFICATION.md`. Includes trying a Hetzner Storage Box as an SMB share target with `seal`.
 - HA entities per item (last result, last good run, next run) for automations and dashboards. REST states or MQTT is decided by a spike.

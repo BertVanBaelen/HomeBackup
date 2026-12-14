@@ -4,9 +4,9 @@ This change is the 0.7.0 release (roadmap phase 7). It needs `release-0-6` merge
 
 ## 1. Spikes
 
-- [ ] 1.1 On Alpine 3.24 amd64 and aarch64 (the add-on base image): install `tar` and `zstd`; record that GNU tar is first in `PATH`, that `tar --force-local -c --zstd -f - -C <dir> .` works, the installed size added to the image, and the behaviour of the exact options the policy will allow; record it in `docs/VERIFICATION.md`
-- [ ] 1.2 Measure the compression ratio of a real Home Assistant config folder including its SQLite database, and find a cheap way to know the source size without widening the allow-list (for example `rsync -rn --stats` into a path under the mount); decide whether the ratio is shown
-- [ ] 1.3 Kill tar mid-write, fill the target, and change a source file while tar reads it; record the partial file left behind, the exit codes, and that the previous archive is untouched
+- [ ] 1.1 On Alpine 3.24 amd64 and aarch64 (the add-on base image): install `tar` and `zstd`; record that GNU tar is first in `PATH`, that `tar --force-local -c --zstd -f - -C <dir> .` works, the installed size added to the image, and the behaviour of the exact options the policy will allow; record it in `docs/VERIFICATION.md` (amd64 done 2026-12-14 on plain Alpine 3.24.4; still open: a run on aarch64 and on the HA base image, because `ghcr.io` and arm64 images cannot be pulled here; the CI image job (2.1, 2.2) and 7.3 cover them)
+- [ ] 1.2 Measure the compression ratio of a real Home Assistant config folder including its SQLite database, and find a cheap way to know the source size without widening the allow-list (for example `rsync -rn --stats` into a path under the mount); decide whether the ratio is shown (decided 2026-12-14: show it, from `tar --totals`; still open: the ratio of a real HA config folder, which needs the owner's HA)
+- [x] 1.3 Kill tar mid-write, fill the target, and change a source file while tar reads it; record the partial file left behind, the exit codes, and that the previous archive is untouched
 
 ## 2. Image and start-up check
 
