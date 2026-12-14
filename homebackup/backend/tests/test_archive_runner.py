@@ -120,6 +120,18 @@ def test_a_full_disk_found_when_flushing_is_no_space(store, monkeypatch):
     assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
 
 
+def test_a_file_too_large_found_when_flushing_is_too_large(store, monkeypatch):
+    old = previous(store)
+
+    def too_large(fd):
+        raise OSError(errno.EFBIG, "File too large")
+
+    monkeypatch.setattr(os, "fsync", too_large)
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code="archive_too_large")
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+
+
 def test_a_failed_read_back_never_replaces(store):
     old = previous(store)
     store.exec.on_call = lambda argv: 2 if argv[0] == "tar" and "-t" in argv else None  # mount has -t too

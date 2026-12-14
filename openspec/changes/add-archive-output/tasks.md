@@ -30,7 +30,7 @@ This change is the 0.7.0 release (roadmap phase 7). It needs `release-0-6` merge
 - [x] 5.2 Harden `stdout_to` to open with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600, relative to an opened directory descriptor; verify a test where a symlink sits at the partial name
 - [x] 5.3 Implement the internal steps: check the item folder's real path lies under the mount and is not a link, create the partial `<item id>.tar.zst.partial-<hex>`, rename it over the previous archive through the directory descriptor, sweep only this item's stale partial files; verify tests for a planted symlink at the item folder and for the sweep touching nothing else
 - [x] 5.4 Map exit codes by step role (tar 0, 1, 2 and up; verification failure; compressor failure); fill the archive size in the run result; verify runner tests with a recording fake for each exit code, verification failure (partial removed, old archive intact) and out of space
-- [x] 5.5 Run-time filesystem check for `auto` drives and shares, and `EFBIG` mapped to a readable failure that removes the partial; verify (done as design D7 says: an `auto` drive's filesystem is read after mounting and `vfat` fails before anything is written; a share is not checked before writing, so a file too large for it is caught by the `EFBIG` / "File too large" mapping, after writing, with the partial removed)
+- [ ] 5.5 Run-time filesystem check for `auto` drives and shares, and `EFBIG` mapped to a readable failure that removes the partial; verify (drives done: an `auto` drive's filesystem is read after mounting and `vfat` fails before anything is written; the `EFBIG` mapping is tested for tar's stderr text and for a flush error. Open: shares have no pre-write check, a file too large for one is caught after writing by the `EFBIG` / "File too large" mapping as design D7 says, which is not what spec.md's scenario "auto or a share ... fails before writing" says; reconciling the two is the product owner's decision, together with 8.1)
 - [x] 5.6 A dry run mounts, reports the archive it would write and the file it would replace, and writes nothing; verify the target is unchanged after a dry run
 - [x] 5.7 `overlap.footprint` treats the folder holding the archive as the destination and never marks a compressed item as deleting; verify with an existing overlap test shape
 
@@ -38,7 +38,7 @@ This change is the 0.7.0 release (roadmap phase 7). It needs `release-0-6` merge
 
 - [x] 6.1 Item editor: a Compress switch with the "latest only", "live files" and "media barely compresses" notes, unavailable (with the reason) for typed items and with delete on; English and Dutch strings
 - [x] 6.2 Plan preview: show the archive name, tar, verify, replace and sweep steps with plain reasons; run summary and History show the archive size (and ratio if task 1.2 found a way); English and Dutch strings
-- [ ] 6.3 Regenerate the API schema and types; run the accessibility matrix over the changed pages (the API schema and types are regenerated and committed; still open: the accessibility matrix over the changed pages has not been run, it needs the CI a11y job)
+- [ ] 6.3 Regenerate the API schema and types; run the accessibility matrix over the changed pages (`openapi.json` is regenerated with `gen_api.py`; `schema.ts` was edited by hand and `npm run api:types` was not run, so the CI api-types job decides whether it is current; the accessibility matrix over the changed pages has not been run, it needs the CI a11y job)
 
 ## 7. Docs and release
 
