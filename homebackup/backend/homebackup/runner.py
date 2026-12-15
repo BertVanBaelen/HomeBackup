@@ -141,6 +141,8 @@ class Runner:
         dfd: int | None = None
         pfd: int | None = None
         partial: str | None = None
+        size: int | None = None
+        source_bytes: int | None = None
         self._cancellable = True
         st = None
         try:
@@ -157,20 +159,31 @@ class Runner:
                 argv = [lists.get(m[1], a) if (m := FILE_PLACEHOLDER.match(a)) else a for a in shown]
                 if st.role in ("sweep", "replace"):  # internal: no program runs
                     t0 = time.monotonic()
-                    if st.role == "sweep":
-                        dfd = archive.open_folder(mp, rel, create=True)
-                        for name in archive.sweep(dfd, item.id):
-                            log("INFO", f"Removed leftover {name}")
-                    else:
-                        try:
-                            archive.replace(dfd, partial, final)
-                            partial = None
-                            log("INFO", f"Replaced {posixpath.join(mp, rel, final)}")
-                        except OSError as e:
-                            failure = Message(code="archive_replace_failed", params={"reason": e.strerror or str(e)})
-                    st.duration_s = round(time.monotonic() - t0, 1)
-                    st.exit_code = None if failure else 0
-                    s.history.save(run)
+                    st.exit_code = 1  # until it succeeds: a step that raises shows as failed, not as not run
+                    try:
+                        if st.role == "sweep":
+                            dfd = archive.open_folder(mp, rel, create=True)
+                            for name in archive.sweep(dfd, item.id):
+                                log("INFO", f"Removed leftover {name}")
+                        else:
+                            try:
+                                archive.replace(dfd, partial, final)
+                            except OSError as e:
+                                failure = Message(code="archive_replace_failed", params={"reason": e.strerror or str(e)})
+                            else:
+                                partial = None  # renamed: nothing left to remove
+                                run.bytes, run.source_bytes = size, source_bytes
+                                log("INFO", f"Replaced {posixpath.join(mp, rel, final)}")
+                                try:
+                                    archive.sync_folder(dfd)
+                                except OSError as e:  # e.g. EIO on a flaky drive: the archive is in place, maybe not durable
+                                    reason = e.strerror or errno.errorcode.get(e.errno, str(e))
+                                    notes.append(Message(code="archive_not_synced", params={"reason": reason}))
+                                    log("WARN", f"The new archive is in place, but the folder could not be synced: {reason}")
+                        st.exit_code = 1 if failure else 0
+                    finally:
+                        st.duration_s = round(time.monotonic() - t0, 1)
+                        s.history.save(run)
                     continue
                 if st.role == "archive":
                     name = posixpath.basename(verify.argv[-1])
@@ -183,14 +196,14 @@ class Runner:
                             await self._off_loop(os.fsync, pfd)
                         except OSError as e:  # e.g. a share that reports the full disk only when flushing
                             failure = self._flush_failure(e, code)
-                    run.bytes = os.fstat(pfd).st_size
+                    size = os.fstat(pfd).st_size  # reported only once the archive has replaced the previous one
                     fd, pfd = pfd, None  # Linux releases the fd even when close fails: never close it twice
                     try:
                         os.close(fd)
                     except OSError as e:  # CIFS/NFS report deferred write errors here
                         failure = failure or self._flush_failure(e, code)
                     run.exit_code = code
-                    run.source_bytes = next((int(m[1]) for line in reversed(lines) if (m := TOTALS.search(line))), None)
+                    source_bytes = next((int(m[1]) for line in reversed(lines) if (m := TOTALS.search(line))), None)
                     if code == 1 and not failure:  # a file changed or vanished while tar read it: not an exact copy
                         notes.append(Message(code="archive_inexact", params={"exit_code": 1}))
                     continue
@@ -202,9 +215,13 @@ class Runner:
                         os.close(null)
                     if code != 0:
                         failure = Message(code="archive_verify_failed", params={"exit_code": code})
+                        run.exit_code = code
                     continue
                 if argv[0] == "mount":
                     Path(argv[-1]).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point
+                    if umount and os.path.ismount(argv[-1]):  # a run before could not unmount it (still busy then)
+                        log("WARN", "Target still mounted from an earlier run: unmounting")
+                        await self._umount(run, umount.model_copy(), log)  # a copy: the plan's last step keeps its own result
                 raw = None
                 if planned.capture:
                     tmp.mkdir(parents=True, exist_ok=True)
@@ -289,11 +306,7 @@ class Runner:
                 finally:
                     os.close(dfd)
             if umount and mounted:
-                for attempt in range(UMOUNT_TRIES):  # e.g. tar's zstd child holds the partial for up to ~1 s
-                    code, _ = await self._step(run, umount, umount.argv, log)
-                    if code == 0 or attempt == UMOUNT_TRIES - 1:
-                        break
-                    await asyncio.sleep(UMOUNT_RETRY_S)
+                code = await self._umount(run, umount, log)
                 if code != 0 and not failure:
                     failure = Message(code="umount_failed", params={"exit_code": code})
 
@@ -368,6 +381,16 @@ class Runner:
         if fatal is not None and (bad := next((m for m in notes if m.code in fatal), None)):
             return bad, []
         return None, notes
+
+    async def _umount(self, run: RunDetail, st: StepResult, log) -> int:
+        """A busy target gets a few tries (e.g. tar's zstd child holds the partial for up to ~1.5 s)."""
+        code, _ = await self._step(run, st, st.argv, log)
+        for _ in range(UMOUNT_TRIES - 1):
+            if code == 0:
+                break
+            await asyncio.sleep(UMOUNT_RETRY_S)
+            code, _ = await self._step(run, st, st.argv, log)
+        return code
 
     @staticmethod
     def _tar_failure(code: int, lines: list[str]) -> Message | None:

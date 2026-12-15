@@ -3,13 +3,14 @@
 import asyncio
 import errno
 import os
+import stat
 import threading
 import time
 
 import pytest
 
 from homebackup import archive
-from homebackup.models import Device, Message
+from homebackup.models import Device, Hooks, Message
 from homebackup.store import Store
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX file semantics")
@@ -92,6 +93,7 @@ def test_tar_exit_2_fails_and_keeps_the_previous_archive(store):
     r = run(store)
     assert r.status == "failure" and r.message == Message(code="archive_failed", params={"exit_code": 2})
     assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+    assert r.bytes is None and r.source_bytes is None and store.history.get(r.id).bytes is None  # the partial is gone
     assert ["tar", "--force-local", "--zstd", "-t"] not in [c[:4] for c in store.exec.calls]  # never verified
     assert store.exec.calls[-1][0] == "umount"
 
@@ -139,6 +141,7 @@ def test_a_failed_read_back_never_replaces(store):
     assert r.status == "failure" and r.message == Message(code="archive_verify_failed", params={"exit_code": 2})
     assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
     assert next(s for s in r.steps if s.role == "replace").exit_code is None
+    assert r.exit_code == 2 and r.bytes is None and r.source_bytes is None  # the read-back's code, no size
 
 
 def test_a_linked_item_folder_is_refused(store, tmp_path):
@@ -150,6 +153,8 @@ def test_a_linked_item_folder_is_refused(store, tmp_path):
     assert r.status == "failure" and r.message == Message(code="archive_folder_unsafe", params={"path": "homeassistant"})
     assert list(outside.iterdir()) == [] and "tar" not in [c[0] for c in store.exec.calls]
     assert store.exec.calls[-1][0] == "umount"
+    sweep = next(s for s in r.steps if s.role == "sweep")
+    assert sweep.exit_code == 1 and sweep.duration_s is not None and r.bytes is None  # failed, not "not run"
 
 
 def test_a_missing_nested_folder_is_created(store):
@@ -353,6 +358,7 @@ def test_a_failed_replace_is_reported(store, monkeypatch):
     assert r.status == "failure"
     assert r.message == Message(code="archive_replace_failed", params={"reason": "Input/output error"})
     assert partials(store) == []
+    assert next(s for s in r.steps if s.role == "replace").exit_code == 1 and r.bytes is None and r.source_bytes is None
 
 
 def test_a_partial_name_taken_is_refused_and_left_alone(store, monkeypatch):
@@ -381,3 +387,72 @@ def test_a_huge_stderr_line_without_totals_still_ends(store):
     store.exec = noisy
     r = run(store)
     assert r.status == "success" and r.source_bytes is None and r.bytes == 1
+
+
+def test_a_failing_sweep_shows_as_a_failed_step(store, monkeypatch):
+    def broken(dfd, item_id):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr("homebackup.archive.sweep", broken)
+    r = run(store)
+    sweep = next(s for s in r.steps if s.role == "sweep")
+    assert r.status == "failure" and sweep.exit_code == 1 and sweep.duration_s is not None
+    assert r.bytes is None and r.exit_code is None and store.exec.calls[-1][0] == "umount"
+
+
+def test_the_failure_hook_gets_no_size_of_a_removed_partial(store):
+    seen = []
+    store.call_script = lambda entity, variables: seen.append(variables)
+    store.save_item(store.items[ID].model_copy(update={"hooks": Hooks(on_failure="script.failed")}), ID)
+    store.exec.on_call = lambda argv: 2 if argv[0] == "tar" and "-t" in argv else None
+    r = run(store)
+    assert r.status == "failure" and seen[0]["bytes"] == 0 and seen[0]["exit_code"] == 2
+    assert store.history.get(r.id).bytes is None
+
+
+def dir_fsync_fails(monkeypatch, err):
+    """Syncing a folder raises `err`; files still sync."""
+    real = os.fsync
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(err, os.strerror(err))
+        real(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+
+
+def test_a_folder_that_cannot_be_synced_after_the_rename_is_a_warning(store, monkeypatch):
+    old = previous(store)
+    dir_fsync_fails(monkeypatch, errno.EIO)
+    r = run(store)
+    assert r.status == "warning"
+    assert r.message == Message(code="archive_not_synced", params={"reason": os.strerror(errno.EIO)})
+    assert old.read_bytes() == b"FAKE-TAR-ZST" and partials(store) == []  # the new archive is in place
+    assert r.bytes == len(b"FAKE-TAR-ZST") and next(s for s in r.steps if s.role == "replace").exit_code == 0
+    msgs = [line.msg for line in store.history.read_log(r.id)]
+    assert not [m for m in msgs if m.startswith("Removed ") and "leftover" not in m]
+    assert any("in place" in m and "could not be synced" in m for m in msgs)
+
+
+@pytest.mark.parametrize("err", sorted({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP}))  # equal on Linux
+def test_a_folder_that_cannot_sync_at_all_is_still_a_success(store, monkeypatch, err):
+    previous(store)
+    dir_fsync_fails(monkeypatch, err)
+    assert run(store).status == "success"
+
+
+def test_a_failed_rename_keeps_the_previous_archive(store, monkeypatch):
+    old = previous(store)
+    real = os.rename
+
+    def refuse(src, dst, **kw):
+        if ".partial-" in str(src):
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return real(src, dst, **kw)
+
+    monkeypatch.setattr(os, "rename", refuse)
+    r = run(store)
+    assert r.status == "failure"
+    assert r.message == Message(code="archive_replace_failed", params={"reason": os.strerror(errno.EIO)})
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []

@@ -155,9 +155,9 @@
     "compress_item_id": "Het item-id {{id}} kan geen deel van een archiefnaam zijn. Gebruik letters, cijfers, - en _ (maximaal 64 tekens).",
     "compress_vfat": "{{target}} is geformatteerd als {{filesystem}} (FAT32), en daarop past geen bestand groter dan 4 GB. Gebruik voor archieven een schijf met exFAT of ext4.",
     "compress_media": "Foto's, video's en back-ups van Home Assistant zijn al gecomprimeerd, dus het archief bespaart hier weinig ruimte. Je kunt het item toch opslaan.",
-    "archive_tools_missing": "Comprimeren heeft GNU tar en zstd nodig, en {{tool}} ontbreekt of is niet de GNU-versie. Items zonder Comprimeren draaien gewoon.",
+    "archive_tools_missing": "{{tool}} is niet beschikbaar (Comprimeren heeft GNU tar en zstd nodig). Items zonder Comprimeren draaien gewoon.",
     "tar_shape": "Het tar-commando heeft geen vorm die HomeBackup toestaat ({{reason}}).",
-    "archive_folder_unsafe": "De map {{path}} op het doel is een koppeling of wijst buiten het doel, dus er is niets geschreven.",
+    "archive_folder_unsafe": "De map {{path}} op het doel is een symbolische link of wijst buiten het doel, dus er is niets geschreven.",
     "archive_partial_exists": "Er bestaat al een tijdelijk bestand met de naam {{name}}, dus er is niets geschreven.",
     "archive_inexact": "Exit {{exit_code}}: bestanden veranderden terwijl ze gelezen werden, dus het archief is geen exacte kopie.",
     "archive_inexact_short": "Exit {{exit_code}} · bestanden veranderd",
@@ -165,7 +165,9 @@
     "archive_no_space": "Het doel liep vol tijdens het schrijven van het archief. Het vorige archief is onaangeroerd.",
     "archive_too_large": "Het archief is te groot voor het bestandssysteem van het doel. Het vorige archief is onaangeroerd.",
     "archive_verify_failed": "Het nieuwe archief doorstond het nalezen niet (exit {{exit_code}}) en is weggegooid. Het vorige archief is onaangeroerd.",
-    "archive_replace_failed": "Het gecontroleerde archief kon het vorige niet vervangen: {{reason}}. Het vorige archief is onaangeroerd."
+    "archive_replace_failed": "Het gecontroleerde archief kon het vorige niet vervangen: {{reason}}. Het vorige archief is onaangeroerd.",
+    "archive_not_synced": "Het nieuwe archief staat op zijn plaats en is gecontroleerd, maar de map op het doel kon niet gesynchroniseerd worden ({{reason}}). Valt de stroom van het doel snel uit, dan kan de wijziging verloren gaan.",
+    "archive_not_synced_short": "Archief op zijn plaats · map niet gesynchroniseerd"
   },
   "dashboard": {
     "queued": "In wachtrij",

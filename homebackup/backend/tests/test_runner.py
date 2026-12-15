@@ -102,6 +102,28 @@ def test_a_stuck_target_is_tried_a_bounded_number_of_times(store, monkeypatch, r
     assert [c[0] for c in store.exec.calls].count("umount") == runner.UMOUNT_TRIES
 
 
+def test_a_target_still_mounted_from_an_earlier_run_is_unmounted_first(store, monkeypatch):
+    mp = store.mount_root / "tg3"
+    monkeypatch.setattr("homebackup.runner.os.path.ismount", lambda p: Path(p) == mp)
+    r = run(store, HA_CONFIG)
+    assert r.status == "success"
+    assert [c[0] for c in store.exec.calls] == ["umount", "mount", "df", "rsync", "umount"]
+    assert store.exec.calls[0] == r.steps[-1].argv
+    log = [line.msg for line in store.history.read_log(r.id)]
+    i = log.index("Target still mounted from an earlier run: unmounting")
+    assert log[i + 1].startswith("umount ") and log[i + 2].startswith("exit 0")
+
+
+def test_a_stale_mount_that_will_not_go_leaves_the_mount_step_to_fail(store, monkeypatch):
+    from homebackup import runner
+    monkeypatch.setattr(runner, "UMOUNT_RETRY_S", 0)
+    monkeypatch.setattr("homebackup.runner.os.path.ismount", lambda p: True)
+    store.exec.on_call = lambda argv: 32 if argv[0] in ("umount", "mount") else None
+    r = run(store, HA_CONFIG)
+    assert r.status == "failure" and r.message.code == "mount_failed"
+    assert [c[0] for c in store.exec.calls] == ["umount"] * runner.UMOUNT_TRIES + ["mount"]
+
+
 def test_retention_applied_after_a_run(store):
     store.cfg.config.settings.keep_runs = 3
     run(store, HA_CONFIG)

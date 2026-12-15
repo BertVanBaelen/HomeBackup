@@ -44,7 +44,7 @@ This change is the 0.7.0 release (roadmap phase 7). It needs `release-0-6` merge
 
 - [x] 7.1 DOCS.md: what compresses and what does not, latest only, both archives exist for a moment, live databases, `vfat` limit, an archive is never deleted when an item is deleted
 - [x] 7.2 CHANGELOG 0.7.0, ROADMAP phase 7 ticked, version 0.7.0 in the single version source
-- [ ] 7.3 Real-device check on a USB exFAT drive, a USB ext4 drive and an SMB share: compress a real config folder, kill a run mid-write, fill the target, press Dry run; record the rows in `docs/VERIFICATION.md` (open: needs the owner's real Home Assistant and hardware; not done by 0.7.0's code tasks)
+- [ ] 7.3 Real-device check on a USB exFAT drive, a USB ext4 drive and an SMB share: compress a real config folder, kill a run mid-write, fill the target, press Dry run, cancel a compressed run on a real mount and check the target gets unmounted by this or the next run; record the rows in `docs/VERIFICATION.md` (open: needs the owner's real Home Assistant and hardware; not done by 0.7.0's code tasks)
 
 ## 8. Questions to settle before applying
 

@@ -158,9 +158,9 @@
     "compress_item_id": "The item id {{id}} cannot be part of an archive name. Use letters, digits, - and _ (up to 64 characters).",
     "compress_vfat": "{{target}} is formatted as {{filesystem}} (FAT32), which cannot hold a file larger than 4 GB. Use a drive formatted as exFAT or ext4 for archives.",
     "compress_media": "Photos, videos and Home Assistant backups are already compressed, so the archive will save little space here. You can still save the item.",
-    "archive_tools_missing": "Compress needs GNU tar and zstd, and {{tool}} is missing or is not the GNU version. Items without Compress still run.",
+    "archive_tools_missing": "{{tool}} is not available (Compress needs GNU tar and zstd). Items without Compress still run.",
     "tar_shape": "The tar command does not have a shape HomeBackup allows ({{reason}}).",
-    "archive_folder_unsafe": "The folder {{path}} on the target is a link or leads outside the target, so nothing was written.",
+    "archive_folder_unsafe": "The folder {{path}} on the target is a symbolic link or leads outside the target, so nothing was written.",
     "archive_partial_exists": "A temporary file named {{name}} already exists, so nothing was written.",
     "archive_inexact": "Exit {{exit_code}}: files changed while they were read, so the archive is not an exact copy.",
     "archive_inexact_short": "Exit {{exit_code}} · files changed",
@@ -168,7 +168,9 @@
     "archive_no_space": "The target ran out of space while writing the archive. The previous archive is untouched.",
     "archive_too_large": "The archive is too large for the target's filesystem. The previous archive is untouched.",
     "archive_verify_failed": "The new archive did not pass the read-back (exit {{exit_code}}), so it was thrown away. The previous archive is untouched.",
-    "archive_replace_failed": "The checked archive could not replace the previous one: {{reason}}. The previous archive is untouched."
+    "archive_replace_failed": "The checked archive could not replace the previous one: {{reason}}. The previous archive is untouched.",
+    "archive_not_synced": "The new archive is in place and checked, but the target folder could not be synced ({{reason}}). If the target loses power soon, the change may be lost.",
+    "archive_not_synced_short": "Archive in place · folder not synced"
   },
   "dashboard": {
     "queued": "Queued",

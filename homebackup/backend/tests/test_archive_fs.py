@@ -101,7 +101,7 @@ def test_replace_swaps_content(tmp_path):
 
 
 @pytest.mark.parametrize("code", sorted({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP}))  # equal on Linux
-def test_replace_tolerates_a_folder_that_cannot_be_synced(tmp_path, monkeypatch, code):
+def test_sync_folder_tolerates_a_folder_that_cannot_be_synced(tmp_path, monkeypatch, code):
     mount, dfd = _folder(tmp_path)
     folder = mount / "a" / "b"
     try:
@@ -111,12 +111,15 @@ def test_replace_tolerates_a_folder_that_cannot_be_synced(tmp_path, monkeypatch,
             raise OSError(code, os.strerror(code))
 
         monkeypatch.setattr(os, "fsync", no_sync)
-        archive.replace(dfd, "i.tar.zst.partial-1", "i.tar.zst")  # e.g. some SMB/FUSE mounts: the rename stands
+        archive.replace(dfd, "i.tar.zst.partial-1", "i.tar.zst")
+        archive.sync_folder(dfd)  # e.g. some SMB/FUSE mounts: the rename stands
         assert (folder / "i.tar.zst").read_bytes() == b"new"
         monkeypatch.setattr(os, "fsync", lambda fd: (_ for _ in ()).throw(OSError(errno.EIO, "I/O error")))
         (folder / "i.tar.zst.partial-2").write_bytes(b"newer")
+        archive.replace(dfd, "i.tar.zst.partial-2", "i.tar.zst")  # the rename alone does not sync
+        assert (folder / "i.tar.zst").read_bytes() == b"newer"
         with pytest.raises(OSError):
-            archive.replace(dfd, "i.tar.zst.partial-2", "i.tar.zst")
+            archive.sync_folder(dfd)
     finally:
         os.close(dfd)
 

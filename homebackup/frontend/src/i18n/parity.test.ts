@@ -30,7 +30,7 @@ test('every archive message and plan step text exists in en and nl', () => {
   const codes = [
     'compress_type', 'compress_delete', 'compress_item_id', 'compress_vfat', 'compress_media', 'archive_tools_missing', 'tar_shape',
     'archive_folder_unsafe', 'archive_partial_exists', 'archive_inexact', 'archive_failed', 'archive_no_space', 'archive_too_large',
-    'archive_verify_failed', 'archive_replace_failed',
+    'archive_verify_failed', 'archive_replace_failed', 'archive_not_synced',
     ...['sweep', 'archive', 'verify', 'replace', 'fstype'].flatMap((r) => [`step_${r}`, `why_${r}`]),
   ].map((c) => `msg.${c}`)
   for (const k of codes) {

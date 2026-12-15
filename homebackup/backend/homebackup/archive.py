@@ -51,13 +51,16 @@ def create_partial(dfd: int, name: str) -> int:
 
 
 def replace(dfd: int, partial: str, final: str) -> None:
-    """Renames `partial` over `final` (a link at `final` is replaced, not followed), then syncs the folder."""
+    """Renames `partial` over `final` (a link at `final` is replaced, not followed). `sync_folder` makes it durable."""
     try:
         if stat.S_ISDIR(os.lstat(final, dir_fd=dfd).st_mode):
             raise ArchiveError("archive_replace_failed", {"reason": "not a file"})
     except FileNotFoundError:
         pass
     os.rename(partial, final, src_dir_fd=dfd, dst_dir_fd=dfd)
+
+
+def sync_folder(dfd: int) -> None:
     try:
         os.fsync(dfd)
     except OSError as e:  # some SMB/FUSE folders cannot be synced; the new archive is already in place
