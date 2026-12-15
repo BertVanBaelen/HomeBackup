@@ -207,6 +207,9 @@
     "runs_w": "{{count}} with warnings",
     "runs_f": "{{count}} failed",
     "copied": "{{size}}",
+    "stored_archive": "On target: {{size}} · {{day}}",
+    "stored_archive_pct": "On target: {{size}} · about {{pct}} % of the original · {{day}}",
+    "stored_synced": "Synchronised: {{size}} · {{day}}",
     "keep_holding": "Keep holding",
     "disabled": "Disabled",
     "preparing": "Preparing: finding and mounting the target…"

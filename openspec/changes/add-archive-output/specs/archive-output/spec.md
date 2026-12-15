@@ -134,6 +134,29 @@ A successful run SHALL record the archive's size in the run result and show it i
 - **WHEN** a compressed run succeeds
 - **THEN** the run details show the archive size
 
+### Requirement: Each item shows what its last good run left on the target
+The Dashboard SHALL show, for every item whose newest good (success or warning) real run recorded a size, how much that run left on the target and on which day: the archive's size and its percentage of the source size (when known) for a compressed item, rsync's own total file size for a synchronised item. It SHALL NOT show `0 B` when the size is unknown and SHALL NOT call the figure the exact size of the target folder.
+
+#### Scenario: A compressed item
+- **WHEN** a compressed item's newest good run wrote a 1.2 GB archive from a 5 GB source
+- **THEN** its Dashboard row shows 1.2 GB, about 24 % of the original, and the run's day
+
+#### Scenario: A synchronised item
+- **WHEN** a synchronised item's newest good run reports a total file size
+- **THEN** its row shows that size labelled as synchronised, not as the size of the folder
+
+#### Scenario: No honest figure
+- **WHEN** an Immich item in `recent` mode, or an item whose newest good run predates this figure, has no stored size
+- **THEN** its row shows no size
+
+#### Scenario: A failed run
+- **WHEN** the newest run failed but an earlier good run recorded a size
+- **THEN** the row still shows the figure of the newest good run
+
+#### Scenario: A dry run
+- **WHEN** the newest run is a dry run
+- **THEN** the figure is still the one from the newest good real run
+
 ### Requirement: Overlap sees the archive
 The overlap check SHALL treat the folder that holds the archive as the item's destination, and SHALL never mark a compressed item as deleting.
 

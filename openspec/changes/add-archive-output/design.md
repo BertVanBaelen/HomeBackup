@@ -50,6 +50,9 @@ The `vfat` refusal is plan-time for `vfat` targets and run-time for `auto` and s
 ### D8. Format is tar.zst only
 The analysis recommends tar.zst: better ratio than zip's deflate, keeps owner, mode and symlinks. zip needs a second policy and a second pair of programs and is added only if the product owner asks (DA2). A `.tar.gz` option is possible later for readers without zstd.
 
+### D9. The size on the target comes from the run, not from reading the target
+Each real run records `stored_bytes` and the Dashboard shows the newest good run's figure. A compressed run knows its archive's size exactly (`fstat` of the verified partial). A synchronised run takes `Total file size` from the `rsync --stats` output the runner already parses (no new program, no extra I/O). Walking the target with `du` would be exact for leftovers but is slow on a share and would add a program to the allow-list, so it is left out. Consequences, stated in DOCS: the figure is as of the last run, not live; with `delete` off the target may hold files rsync no longer lists; an Immich `recent` run copies only a window, so it records nothing. The percentage is the archive's size as a share of the source (the wording the run page already uses).
+
 ## Risks / Trade-offs
 
 - **Both archives exist for a moment**, so a nearly full target fails the run (safely: the old archive stays). Mitigation: the existing `min_free_bytes` check, a readable out-of-space message, and DOCS.

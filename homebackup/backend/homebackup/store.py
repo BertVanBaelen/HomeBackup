@@ -36,6 +36,7 @@ from .models import (
     RunDetail,
     Settings,
     Status,
+    Stored,
     Target,
     TargetIn,
     TargetStatus,
@@ -222,9 +223,15 @@ class Store:
         # dry runs say nothing about the backup: they never hide the last real or good run, however many there are
         finished = [r for r in self.history.for_item(item.id, 15, real=True) if r.status != "running"]
         ok = self.history.newest(item.id, good=True)
+        stored = None
+        if ok and ok.stored_bytes is not None:
+            # rsync runs always set `files` and archive runs never do: that is what tells the two apart
+            stored = Stored(kind="archive" if ok.files is None else "synced", bytes=ok.stored_bytes,
+                            source_bytes=ok.source_bytes, at=ok.started)
         return ItemView(**item.model_dump(), next_run=self._next_run(item),
                         last_run=next(iter(self.history.for_item(item.id, 1)), None),
-                        recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None)
+                        recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None,
+                        stored=stored)
 
     def entity_states(self) -> dict[str, dict]:
         """What Home Assistant shows for every item: entity id -> {"state", "attributes"}."""

@@ -49,3 +49,9 @@ This change is the 0.7.0 release (roadmap phase 7). It needs `release-0-6` merge
 ## 8. Questions to settle before applying
 
 - [ ] 8.1 Product owner: DA2 (zip too?), DA9 (eligibility narrowed to the built-in `rsync` type), DA8 (adopt a deduplicating tool instead?) (open: the work was done at the design defaults, tar.zst only, built-in `rsync` items only, no deduplicating tool; the product owner has not formally confirmed DA2, DA9 and DA8)
+
+## 9. Size on the target (added 2026-12-15 at the owner's request)
+
+- [x] 9.1 Backend: `RunSummary.stored_bytes` (a replaced archive: its size; a real rsync run of the built-in `rsync` type or Immich `full`: the sum of rsync's `Total file size` over its rsync steps; absent for Immich `recent`, dry runs, failed runs and unknown types); `ItemView.stored` (`bytes`, `source_bytes`, `at`) from the item's newest good real run; verify with fake rsync statistics and an archive run, and that a failed run and a dry run leave the figure unchanged
+- [x] 9.2 Dashboard: a line per item in the table row and the card, "On target: 1.2 GB · about 24 % of the original · 14 Dec" for archives and "Synchronised: 5.0 GB · 14 Dec" for the others, nothing when unknown; English and Dutch strings; verify with component tests including the unknown case
+- [x] 9.3 API schema and types, sample data, DOCS.md (what the figure means and its limits), CHANGELOG 0.7.0, a VERIFICATION.md row; run `openspec validate --all --strict`

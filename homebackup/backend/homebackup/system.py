@@ -103,9 +103,10 @@ def parse_progress(line: str) -> tuple[int, float, int, int] | None:
 
 
 def parse_stats(lines: list[str]) -> dict[str, int]:
-    """Counts from `rsync --stats`."""
+    """Counts from `rsync --stats`; `total` is "Total file size" (everything rsync looked at), not what it moved."""
     want = {"files": r"Number of regular files transferred: ([\d,.]+)",
             "bytes": r"Total transferred file size: ([\d,.]+)",
+            "total": r"Total file size: ([\d,.]+)",
             "deleted": r"Number of deleted files: ([\d,.]+)"}
     out = {}
     for key, rx in want.items():
@@ -145,6 +146,7 @@ class FakeExec:
                  rsync_bytes: int = 6 * 1024**3, exit_codes: dict[str, int] | None = None):
         self.devices, self.free = devices, free
         self.rsync_seconds, self.rsync_bytes = rsync_seconds, rsync_bytes
+        self.rsync_total = 4 * rsync_bytes  # "Total file size": every file in the transfer, not just the ones moved
         self.exit_codes = exit_codes or {}
         self.calls: list[list[str]] = []
         # tests: called with every argv before it is simulated; an int return value is the exit code
@@ -205,6 +207,7 @@ class FakeExec:
                 left = int(self.rsync_seconds * (steps - i) / steps)
                 on_line(f"{done:,} {100 * i // steps}%  38.00MB/s  0:{left // 60:02d}:{left % 60:02d}")
             on_line("Number of regular files transferred: 1,204")
+            on_line(f"Total file size: {self.rsync_total:,} bytes")
             on_line(f"Total transferred file size: {self.rsync_bytes:,} bytes")
             on_line("Number of deleted files: 0")
             return 0

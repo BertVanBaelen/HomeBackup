@@ -143,6 +143,7 @@ class Runner:
         partial: str | None = None
         size: int | None = None
         source_bytes: int | None = None
+        total: int | None = None  # rsync's "Total file size", summed over the run's rsync steps
         self._cancellable = True
         st = None
         try:
@@ -172,7 +173,7 @@ class Runner:
                                 failure = Message(code="archive_replace_failed", params={"reason": e.strerror or str(e)})
                             else:
                                 partial = None  # renamed: nothing left to remove
-                                run.bytes, run.source_bytes = size, source_bytes
+                                run.bytes, run.source_bytes, run.stored_bytes = size, source_bytes, size
                                 log("INFO", f"Replaced {posixpath.join(mp, rel, final)}")
                                 try:
                                     archive.sync_folder(dfd)
@@ -271,6 +272,8 @@ class Runner:
                     run.files = (run.files or 0) + stats.get("files", 0)
                     run.bytes = (run.bytes or 0) + stats.get("bytes", 0)
                     run.deleted = (run.deleted or 0) + stats.get("deleted", 0)
+                    if "total" in stats:
+                        total = (total or 0) + stats["total"]
                     run.exit_code = code
                     vanished += sum("vanished" in line for line in lines)
                     if code in WARNING_EXITS:
@@ -322,6 +325,11 @@ class Runner:
                 run.message = notes[0]
         else:
             run.status = "success"
+        # Only a real, good run of a type that copies the whole source says what the target holds. Immich recent copies
+        # a window, a user type may copy anything, and a compressed item has no rsync step (its archive set it above).
+        if (total is not None and trigger != "dry_run" and run.status != "failure"
+                and (item.type == "rsync" or (item.type == "immich" and item.immich_mode == "full"))):
+            run.stored_bytes = total
         log("ERROR" if failure else "WARN" if warn_exit or notes else "INFO",
             f"Result: {run.status}" + (f" · {failure.code}" if failure else ""))
         s.history.save(run)

@@ -66,6 +66,7 @@ class RunSummary(BaseModel):
     files: int | None = None
     bytes: int | None = None  # a compressed run: the archive's size
     source_bytes: int | None = None  # a compressed run: the uncompressed tar stream, as tar reports it
+    stored_bytes: int | None = None  # what this run left on the target: the archive's size, or rsync's total file size
     deleted: int | None = None
     exit_code: int | None = None
     message: Message | None = None
@@ -131,11 +132,20 @@ class ItemCheck(BaseModel):
     folders: list[Folder]
 
 
+class Stored(BaseModel):
+    """What the item's newest good run left on the target, as that run saw it (not read from the target again)."""
+    kind: Literal["archive", "synced"]
+    bytes: int
+    source_bytes: int | None = None  # an archive: the uncompressed size, for the percentage
+    at: datetime
+
+
 class ItemView(Item):
     next_run: datetime | None
     last_run: RunSummary | None
     recent: list[Result]  # oldest first, at most 14
     last_success: datetime | None
+    stored: Stored | None = None
 
 
 class Progress(BaseModel):

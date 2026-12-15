@@ -653,6 +653,7 @@ export interface components {
             recent: ("success" | "warning" | "failure" | "running")[];
             /** Last Success */
             last_success: string | null;
+            stored?: components["schemas"]["Stored"] | null;
         };
         /** Listing */
         Listing: {
@@ -755,6 +756,8 @@ export interface components {
             bytes?: number | null;
             /** Source Bytes */
             source_bytes?: number | null;
+            /** Stored Bytes */
+            stored_bytes?: number | null;
             /** Deleted */
             deleted?: number | null;
             /** Exit Code */
@@ -806,6 +809,8 @@ export interface components {
             bytes?: number | null;
             /** Source Bytes */
             source_bytes?: number | null;
+            /** Stored Bytes */
+            stored_bytes?: number | null;
             /** Deleted */
             deleted?: number | null;
             /** Exit Code */
@@ -931,6 +936,26 @@ export interface components {
              * @default []
              */
             output: string[];
+        };
+        /**
+         * Stored
+         * @description What the item's newest good run left on the target, as that run saw it (not read from the target again).
+         */
+        Stored: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "archive" | "synced";
+            /** Bytes */
+            bytes: number;
+            /** Source Bytes */
+            source_bytes?: number | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
         };
         /** Target */
         Target: {

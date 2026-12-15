@@ -12,6 +12,7 @@ Roadmap phase 7 (0.7.0). The product owner asked for a way to "zip the data and 
 - Exit-code mapping for tar (0 success, 1 warning, 2 and up failure), a `vfat` refusal, and an out-of-space failure that leaves the previous archive intact.
 - The Item editor switch with a plain-language note about what compresses; the plan preview names the archive, the verify and replace steps; English and Dutch strings.
 - Archive size in the run summary (and the ratio if the spike finds a cheap way to know the source size).
+- A per-item overview on the Dashboard of what the newest good run left on the target: the archive size and its percentage of the original for compressed items, rsync's own total file size for synchronised items (added 2026-12-15 at the owner's request; design D9).
 
 Not in this change: dated archives and retention ("keep N", a later option), zip, encryption, incremental tar, archives on object storage, converting existing folders, archives for typed items other than the built-in `rsync` type (see design D6), restoring an archive (change `add-restore`).
 

@@ -108,6 +108,15 @@ An item with **Compress** on stores its source as one `tar.zst` file on the targ
 - **tar's messages are matched in English.** "No space left on device" and "File too large" are recognised by their English text. If tar ever printed another language, such a run would still fail and keep the previous archive, but with the general message "tar failed with exit code N" instead of the specific one.
 - **A cancelled run needs a moment.** The `zstd` process that tar starts can outlive a cancelled tar by up to about a second and keeps the target busy. HomeBackup retries the unmount up to 5 times, 1 second apart. A target that stays busy for longer stays mounted. The next run of any item on that target first tries to unmount it (its log says so); if it still cannot, that run fails with the mount error, until the busy process ends or the add-on is restarted. The real-device check (task 7.3) still has to confirm this on a real mount. The run log shows the failed unmount, and a run that was otherwise fine ends as a Failure ("Could not unmount the target").
 
+## Size on the target (version 0.7)
+
+Each item on the Dashboard shows, under its path, what its newest good run (Success or Warning) left on the target and on which day: **On target: 1.2 GB · about 24 % of the original · Sun 14 Dec** for an item with Compress on, **Synchronised: 5.2 GB · Sun 14 Dec** for the others.
+
+- **As of the last good run, not live.** HomeBackup notes the figure while the run works and never reads the target again. It does not follow files you add or remove on the target yourself, and it is not the size of the folder. A failed, cancelled or dry run leaves the figure as it was.
+- **Compressed items** show the size of the archive that replaced the previous one and, when tar reported the size it read, "about N %": the archive as a share of the source (approximate, see *Sizes* above). Without a source size only the size is shown.
+- **Synchronised items** (the built-in *rsync* type and Immich in *full* mode) show rsync's own *Total file size*: all the files it was asked to synchronise, not only the ones it copied this time (for Immich full, the database dumps plus the media). With *Delete on the target* off the target may hold more, because files you removed from the source stay there.
+- **Nothing is shown** for an Immich item in *recent* mode (it copies only a window of the library), for your own types, and for an item whose newest good run is from before this version, until its next run. HomeBackup never shows `0 B` for an unknown size.
+
 ## Upgrades, downgrades and backups
 
 - **What a Home Assistant backup of this add-on contains.** Both of its folders:

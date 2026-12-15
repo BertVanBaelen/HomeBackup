@@ -43,6 +43,13 @@ SIZES = {  # (files, bytes) of a typical successful run
     "ha-config": (37, 18 * MB),
 }
 
+STORED = {  # rsync's "Total file size" of a good run: all the files it synchronised (Immich recent has none)
+    "ha-backups": 12 * GB,
+    "music-to-nas": int(187.4 * GB),
+    "immich-full-monthly": int(612.3 * GB),
+    "ha-config": 240 * MB,
+}
+
 MESSAGES = {
     "f": {"ha-backups": Message(code="target_not_found", params={"target": "usb-archive", "label": "HB-ARCHIVE"})},
     "w": {"immich-full-monthly": Message(code="rsync_vanished", params={"exit_code": 24, "files": 3})},
@@ -89,6 +96,7 @@ def build_runs(now: datetime) -> list[RunSummary]:
                 status=status, started=start,
                 ended=start if failed else start + timedelta(seconds=DURATION[item.name] * (0.9 + n / 70)),
                 files=None if failed else files - 13 + n, bytes=None if failed else int(size * (0.94 + n / 200)),
+                stored_bytes=None if failed else STORED.get(item.name),
                 deleted=12 if (item.delete and not failed) else None,
                 exit_code=None if failed else (24 if code == "w" else 0),
                 message=MESSAGES.get(code, {}).get(item.name, DEFAULT_WARNING if code == "w" else None),

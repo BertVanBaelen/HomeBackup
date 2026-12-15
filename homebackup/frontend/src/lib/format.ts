@@ -40,7 +40,7 @@ type Sized = { files?: number | null; bytes?: number | null; source_bytes?: numb
 export const isArchive = (r: Sized) => r.files == null && r.bytes != null && r.status !== 'failure'
 
 /** The archive as a share of the uncompressed size tar counted, for "about 24 %"; null when tar gave no size. */
-export const archivePct = (r: Sized) =>
+export const archivePct = (r: Partial<Sized>) =>
   r.source_bytes && r.bytes != null ? Math.max(1, Math.round((100 * r.bytes) / r.source_bytes)) : null
 
 export function number(n: number) {
