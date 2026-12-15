@@ -272,6 +272,7 @@ class Runner:
                     run.files = (run.files or 0) + stats.get("files", 0)
                     run.bytes = (run.bytes or 0) + stats.get("bytes", 0)
                     run.deleted = (run.deleted or 0) + stats.get("deleted", 0)
+                    # shortcut: a step with no total goes unnoticed (the sum understates), upgrade if a plan can omit --stats
                     if "total" in stats:
                         total = (total or 0) + stats["total"]
                     run.exit_code = code

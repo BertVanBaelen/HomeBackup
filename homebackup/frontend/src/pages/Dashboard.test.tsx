@@ -164,7 +164,7 @@ describe('what the last good run left on the target', () => {
     await i18n.changeLanguage('nl')
     show({ kind: 'archive', bytes: Math.round(1.2 * GB), source_bytes: 5 * GB, at })
     renderPage(<Dashboard />)
-    expect(await screen.findAllByText('Op target: 1,2 GB · ongeveer 24 % van het origineel · zo 8 nov')).toHaveLength(2)
+    expect(await screen.findAllByText('Op het doel: 1,2 GB · ongeveer 24 % van het origineel · zo 8 nov')).toHaveLength(2)
   })
 
   test('in Dutch, synchronised and an archive without a percentage', async () => {
@@ -175,7 +175,7 @@ describe('what the last good run left on the target', () => {
     ] })
     renderPage(<Dashboard />)
     expect(await screen.findAllByText('Gesynchroniseerd: 5 GB · zo 8 nov')).toHaveLength(2)
-    expect(screen.getAllByText('Op target: 1,2 GB · zo 8 nov')).toHaveLength(2)
+    expect(screen.getAllByText('Op het doel: 1,2 GB · zo 8 nov')).toHaveLength(2)
   })
 })
 

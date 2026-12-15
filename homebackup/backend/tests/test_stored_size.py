@@ -4,6 +4,7 @@ import asyncio
 import os
 
 import pytest
+from helpers import load_approved
 
 from homebackup.models import Stored
 from homebackup.system import parse_stats
@@ -92,6 +93,21 @@ def test_a_failed_run_records_nothing_and_the_view_keeps_the_good_figure(store):
     v = view(store, HA_CONFIG)
     assert v.last_run.status == "failure"
     assert v.stored == Stored(kind="synced", bytes=7 * GB, source_bytes=None, at=good.started)
+
+
+def test_a_user_type_records_nothing(store, tmp_path):
+    d = tmp_path / "ut" / "mine"  # a type of the user's own may copy anything, so its totals say nothing about the target
+    d.mkdir(parents=True)
+    (d / "type.json").write_text('{"id": "mine", "name": "Mine"}')
+    (d / "plan.py").write_text(
+        "def steps(item, ctx):\n    return [{'title': 'copy', 'argv': ['rsync', *ctx['rsync_flags'].split(), '--stats',"
+        " item['source'] + '/', ctx['mount'] + '/mine/']}]\n")
+    store.types = {**store.types, **load_approved(tmp_path / "ut")}
+    store.cfg.config.items[4] = store.items[HA_CONFIG].model_copy(update={"type": "mine"})
+    r = run(store, HA_CONFIG)
+    assert r.status == "success" and sum(c[0] == "rsync" for c in store.exec.calls) == 1
+    assert any("Total file size" in line for st in r.steps for line in st.output)  # the run did see a total
+    assert r.stored_bytes is None and view(store, HA_CONFIG).stored is None
 
 
 @posix

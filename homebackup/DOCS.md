@@ -110,7 +110,7 @@ An item with **Compress** on stores its source as one `tar.zst` file on the targ
 
 ## Size on the target (version 0.7)
 
-Each item on the Dashboard shows, under its path, what its newest good run (Success or Warning) left on the target and on which day: **On target: 1.2 GB · about 24 % of the original · Sun 14 Dec** for an item with Compress on, **Synchronised: 5.2 GB · Sun 14 Dec** for the others.
+Each item on the Dashboard shows, under its path, what its newest good run (Success or Warning) left on the target and on which day: **On target: 1.2 GB · about 24 % of the original · Mon 14 Dec** for an item with Compress on, **Synchronised: 5.2 GB · Mon 14 Dec** for the others.
 
 - **As of the last good run, not live.** HomeBackup notes the figure while the run works and never reads the target again. It does not follow files you add or remove on the target yourself, and it is not the size of the folder. A failed, cancelled or dry run leaves the figure as it was.
 - **Compressed items** show the size of the archive that replaced the previous one and, when tar reported the size it read, "about N %": the archive as a share of the source (approximate, see *Sizes* above). Without a source size only the size is shown.
