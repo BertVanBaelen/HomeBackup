@@ -13,7 +13,9 @@ RUN npm run build
 FROM ${BUILD_FROM}
 # the only programs HomeBackup runs. BusyBox's df and blkid lack the options used (df --output, blkid -o export),
 # so the GNU/util-linux versions are installed; cifs-utils and nfs-utils provide the share mount helpers.
-RUN apk add --no-cache rsync coreutils util-linux blkid mount umount findutils cifs-utils nfs-utils
+# tar and zstd are for the Compress option: GNU tar replaces BusyBox's (which lacks what the archive steps use),
+# and tar starts zstd itself for --zstd. The CI image job checks that the tar first in PATH reports GNU tar.
+RUN apk add --no-cache rsync coreutils util-linux blkid mount umount findutils cifs-utils nfs-utils tar zstd
 WORKDIR /app
 COPY backend/pyproject.toml ./
 COPY backend/homebackup ./homebackup

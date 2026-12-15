@@ -101,3 +101,58 @@ def rsync_error(argv: list[str], source: str, mount: str, target_flags: str, tar
         if ":" in s.split("/", 1)[0] or not s.startswith("/") or not under(s, source):
             return Message(code="rsync_source_outside_item", params={"path": s})
     return None
+
+
+TAR_FLAGS = {"--force-local", "--zstd", "--totals", "--numeric-owner", "--one-file-system", "-c", "-t"}
+TAR_CREATE_ONLY = {"--totals", "--numeric-owner", "--one-file-system"}
+
+
+def tar_error(argv: list[str], source: str, mount: str) -> Message | None:
+    """Exact tokens only (tar accepts abbreviations and bundles, so no prefix matching): write the source as one stream
+    to stdout, or list one file below the mount."""
+    if argv[:1] != ["tar"]:
+        return Message(code="program_not_allowed", params={"program": argv[0] if argv else ""})
+    seen: set[str] = set()
+    files: list[str | None] = []
+    dirs: list[str | None] = []
+    operands: list[str] = []
+    i = 1
+    while i < len(argv):
+        tok = argv[i]
+        if tok in ("-f", "-C"):
+            (files if tok == "-f" else dirs).append(argv[i + 1] if i + 1 < len(argv) else None)
+            i += 2
+            continue
+        if tok in TAR_FLAGS or (tok.startswith("--exclude=") and tok != "--exclude="):
+            seen.add(tok.partition("=")[0])
+        elif tok.startswith("-"):
+            return Message(code="argv_not_allowed", params={"program": "tar", "option": tok, "hint": ""})
+        else:
+            operands.append(tok if dirs else "")  # -C is positional: an operand before it is read from the cwd
+        i += 1
+
+    def shape(reason: str) -> Message:
+        return Message(code="tar_shape", params={"reason": reason})
+
+    if "--force-local" not in seen:
+        return shape("force-local")
+    if "--zstd" not in seen:
+        return shape("zstd")
+    if ("-c" in seen) == ("-t" in seen):
+        return shape("mode")
+    if len(files) != 1:
+        return shape("file")
+    f = files[0]
+    if "-c" in seen:
+        if f != "-":
+            return shape("file")
+        if [posixpath.normpath(d or "") for d in dirs] != [posixpath.normpath(source)]:
+            return shape("directory")
+        return None if operands == ["."] else shape("operands")
+    if seen & (TAR_CREATE_ONLY | {"--exclude"}):
+        return shape("mode")
+    if not (f and f.startswith("/") and ":" not in f and under(f, mount)) or under(mount, f):
+        return shape("file")  # absolute, strictly below the mount, never host:path
+    if dirs:
+        return shape("directory")
+    return shape("operands") if operands else None

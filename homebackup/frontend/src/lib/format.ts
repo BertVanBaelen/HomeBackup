@@ -34,6 +34,15 @@ export function bytes(n: number) {
   return `${num} ${units[i]}`
 }
 
+type Sized = { files?: number | null; bytes?: number | null; source_bytes?: number | null; status: string }
+
+/** A compressed run records the archive's size as `bytes` and no file count. A failed one left no archive. */
+export const isArchive = (r: Sized) => r.files == null && r.bytes != null && r.status !== 'failure'
+
+/** The archive as a share of the uncompressed size tar counted, for "about 24 %"; null when tar gave no size. */
+export const archivePct = (r: Partial<Sized>) =>
+  r.source_bytes && r.bytes != null ? Math.max(1, Math.round((100 * r.bytes) / r.source_bytes)) : null
+
 export function number(n: number) {
   return new Intl.NumberFormat(lang()).format(n)
 }

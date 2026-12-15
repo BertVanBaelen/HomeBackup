@@ -77,7 +77,7 @@ def test_item_crud_and_check(client):
 def test_plan_for_saved_and_unsaved(client):
     plan = client.get("/api/v1/items/it5/plan").json()
     assert [s["origin"] for s in plan["steps"]] == ["core", "core", "rsync", "core"]
-    assert plan["programs"] == ["mount", "umount", "blkid", "df", "rsync", "find"]
+    assert plan["programs"] == ["mount", "umount", "blkid", "df", "rsync", "find", "tar"]
     immich = client.get("/api/v1/items/it4/plan").json()
     assert immich["error"] is None and [s["origin"] for s in immich["steps"]].count("immich") == 4
     unsaved = client.post("/api/v1/plans", params={"dry_run": True}, json={
@@ -248,7 +248,7 @@ def test_target_test_is_refused_while_a_run_uses_or_queued_that_target(client, s
     store.runner.queue.append(("it3", "manual"))  # it3 backs up to tg1
     r = client.post("/api/v1/targets/test", json=USB)
     assert r.status_code == 409 and r.json()["detail"] == {"code": "target_busy", "params": {"target": "usb-stick"}}
-    assert store.exec.calls == []
+    assert store.exec.calls == [["tar", "--version"]]  # only the start-up check
     store.runner.queue.clear()
     store.runner.current_item = "it3"  # popped by the worker, not yet reported as current
     assert client.post("/api/v1/targets/test", json=USB).status_code == 409

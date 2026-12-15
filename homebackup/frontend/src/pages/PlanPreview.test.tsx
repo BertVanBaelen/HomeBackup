@@ -16,7 +16,7 @@ test('shows the four steps of the plan, the allowed programs and what the rsync 
   expect(screen.getByText('4 steps, 4 commands. Select a step to open or close it.')).toBeInTheDocument()
 
   const how = screen.getByRole('region', { name: 'How commands run' })
-  expect(within(how).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['mount', 'umount', 'blkid', 'df', 'rsync', 'find'])
+  expect(within(how).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['mount', 'umount', 'blkid', 'df', 'rsync', 'find', 'tar'])
   const flags = screen.getByRole('region', { name: 'What the rsync flags mean' })
   expect(within(flags).getByText('Create the target folder when it does not exist yet.')).toBeInTheDocument()
   expect(within(flags).getByText('Not used. Delete is off for this item.')).toBeInTheDocument()
@@ -66,4 +66,63 @@ test('Run now needs a hold: a short click does nothing, a full hold starts the r
   expect(calls.map((c) => c.call)).toEqual(['POST items/it5/run'])
   expect(await screen.findByText('navigated away')).toBeInTheDocument() // to the new run's live log
   vi.useRealTimers()
+})
+
+describe('a compressed item', () => {
+  const m = (code: string) => ({ code, params: {} })
+  const step = (n: number, role: string | null, title: string, why: string, argv: string[], skipped = false) => ({
+    n, origin: 'core', role, title: m(title), why: m(why), argv, skipped, capture: null, guard: null,
+  })
+  const tar = ['tar', '--force-local', '-c', '--zstd', '--totals', '-f', '-', '-C', '/homeassistant', '.']
+  const plan = {
+    steps: [
+      step(1, 'mount', 'step_mount', 'why_mount_share', ['mount', '-t', 'cifs', '//nas.local/backup', '/mnt/tg3']),
+      step(2, null, 'step_df', 'why_df', ['df', '--output=avail', '-B1', '/mnt/tg3']),
+      step(3, 'sweep', 'step_sweep', 'why_sweep', []),
+      step(4, 'archive', 'step_archive', 'why_archive', tar),
+      step(5, 'verify', 'step_verify', 'why_verify', ['tar', '--force-local', '--zstd', '-t', '-f', '/mnt/tg3/homeassistant/it5.tar.zst.partial-1a2b3c4d']),
+      step(6, 'replace', 'step_replace', 'why_replace', []),
+      step(7, 'umount', 'step_umount', 'why_umount', ['umount', '/mnt/tg3']),
+    ],
+    programs: ['mount', 'umount', 'blkid', 'df', 'rsync', 'find', 'tar'],
+    error: null,
+    notes: [{ level: 'warning', message: m('compress_media') }],
+  }
+  const item = { ...(api['items/it5'] as object), compress: true }
+
+  test('lists sweep, archive, verify and replace in order, each with its reason; internal steps have no command', async () => {
+    mockApi({ 'items/it5': item, 'items/it5/plan': plan })
+    open('/items/it5/plan')
+    const steps = await screen.findByRole('list', { name: 'Steps' })
+    const titles = within(steps).getAllByRole('button')
+      .map((b) => within(b).getByText(/^(Mount|Check|Remove|Write|Read|Replace|Unmount)/).textContent)
+    expect(titles).toEqual(['Mount the target', 'Check free space', 'Remove leftovers of earlier runs', 'Write the archive',
+      'Read the archive back', 'Replace the previous archive', 'Unmount the target'])
+    expect(screen.getByText('7 steps, 5 commands. Select a step to open or close it.')).toBeInTheDocument()
+
+    for (const why of [/Removes unfinished temporary files/, /packs the source folder/, /Reads the temporary file completely/, /Renames the checked file/]) {
+      expect(within(steps).getByText(why)).toBeInTheDocument()
+    }
+    // the internal steps say so instead of "Skipped", and show no command line
+    const sweep = within(steps).getByRole('button', { name: /Remove leftovers/ })
+    const replace = within(steps).getByRole('button', { name: /Replace the previous archive/ })
+    for (const b of [sweep, replace]) {
+      expect(within(b).getByText('Internal step')).toBeInTheDocument()
+      expect(within(b).queryByText('Skipped')).not.toBeInTheDocument()
+      expect(document.getElementById(b.getAttribute('aria-controls')!)!.querySelector('code')).toBeNull()
+    }
+    expect(within(steps).getByText(/^tar --force-local -c --zstd --totals -f - -C \/homeassistant \.$/)).toBeInTheDocument()
+    expect(within(steps).getByText(/-t -f \/mnt\/tg3\/homeassistant\/it5\.tar\.zst\.partial-/)).toBeInTheDocument()
+  })
+
+  test('shows the archive name, the "barely compresses" note, and no claim that the type builds the plan', async () => {
+    mockApi({ 'items/it5': item, 'items/it5/plan': plan })
+    open('/items/it5/plan')
+    await screen.findByRole('list', { name: 'Steps' })
+    expect(screen.getByText(/replaces homeassistant\/it5\.tar\.zst on the target/)).toBeInTheDocument()
+    expect(screen.getByText(/Photos, videos and Home Assistant backups are already compressed/)).toBeInTheDocument()
+    expect(screen.getByText(/HomeBackup builds the whole plan itself/)).toBeInTheDocument()
+    expect(screen.getByText(/tar ended with exit code 0 and the new archive passed the read-back/)).toBeInTheDocument()
+    expect(screen.queryByText('rsync ended with exit code 0.')).not.toBeInTheDocument()
+  })
 })

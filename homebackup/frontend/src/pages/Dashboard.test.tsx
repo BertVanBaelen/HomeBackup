@@ -117,6 +117,68 @@ describe('first-run guide', () => {
   })
 })
 
+describe('what the last good run left on the target', () => {
+  const quiet = { ...api.status as object, running: [], attention: [], queue: [] }
+  const GB = 1024 ** 3
+  const base = (api.items as ItemView[])[4]
+  const show = (stored: ItemView['stored']) => mockApi({ status: quiet, items: [{ ...base, stored }] })
+  const at = '2026-11-08T01:30:00+01:00'
+  afterEach(() => i18n.changeLanguage('en'))
+
+  // the table row (laptop) and the card (phone) are both in the page; CSS shows one of them
+  test('a compressed item shows the archive, its share of the original and the day, in both layouts', async () => {
+    show({ kind: 'archive', bytes: Math.round(1.2 * GB), source_bytes: 5 * GB, at })
+    renderPage(<Dashboard />)
+    expect(await screen.findAllByText('On target: 1.2 GB · about 24 % of the original · Sun 8 Nov')).toHaveLength(2)
+  })
+
+  test.each([null, 0])('an archive without a source size (%s) shows no percentage', async (source_bytes) => {
+    show({ kind: 'archive', bytes: Math.round(1.2 * GB), source_bytes, at })
+    renderPage(<Dashboard />)
+    expect(await screen.findAllByText('On target: 1.2 GB · Sun 8 Nov')).toHaveLength(2)
+    expect(screen.queryByText(/of the original/)).not.toBeInTheDocument()
+  })
+
+  test('a synchronised item says synchronised, never the size of the folder', async () => {
+    show({ kind: 'synced', bytes: 5 * GB, source_bytes: null, at })
+    renderPage(<Dashboard />)
+    expect(await screen.findAllByText('Synchronised: 5 GB · Sun 8 Nov')).toHaveLength(2)
+    expect(screen.queryByText(/On target/)).not.toBeInTheDocument()
+  })
+
+  test('the run of today reads Today', async () => {
+    show({ kind: 'synced', bytes: 5 * GB, source_bytes: null, at: '2026-11-10T01:30:00+01:00' })
+    renderPage(<Dashboard />)
+    expect(await screen.findAllByText('Synchronised: 5 GB · Today')).toHaveLength(2)
+  })
+
+  test('no stored size: no line, and never 0 B', async () => {
+    show(null)
+    renderPage(<Dashboard />)
+    expect((await screen.findAllByRole('link', { name: base.name })).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/On target|Synchronised/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/0 B/)).not.toBeInTheDocument()
+  })
+
+  test('in Dutch', async () => {
+    await i18n.changeLanguage('nl')
+    show({ kind: 'archive', bytes: Math.round(1.2 * GB), source_bytes: 5 * GB, at })
+    renderPage(<Dashboard />)
+    expect(await screen.findAllByText('Op het doel: 1,2 GB · ongeveer 24 % van het origineel · zo 8 nov')).toHaveLength(2)
+  })
+
+  test('in Dutch, synchronised and an archive without a percentage', async () => {
+    await i18n.changeLanguage('nl')
+    mockApi({ status: quiet, items: [
+      { ...base, stored: { kind: 'synced', bytes: 5 * GB, source_bytes: null, at } },
+      { ...base, id: 'x2', name: 'second', stored: { kind: 'archive', bytes: Math.round(1.2 * GB), source_bytes: null, at } },
+    ] })
+    renderPage(<Dashboard />)
+    expect(await screen.findAllByText('Gesynchroniseerd: 5 GB · zo 8 nov')).toHaveLength(2)
+    expect(screen.getAllByText('Op het doel: 1,2 GB · zo 8 nov')).toHaveLength(2)
+  })
+})
+
 test('a config file that cannot be used is announced on top of the dashboard', async () => {
   mockApi({ config: { path: '/config/homebackup.yaml', valid: false, items: 0, targets: 0, error: 'x',
     message: { code: 'config_newer', params: { found: 9, supported: 1 } } } })

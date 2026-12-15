@@ -88,3 +88,51 @@ test('when the watched run ends, the live region says how it ended', async () =>
   overrides[`runs/${id}`] = { ...running, run: { ...running.run, status: 'success', ended: running.run.started } }
   await waitFor(() => expect(live).toHaveTextContent('The run has finished: Success'), { timeout: 4000 })
 })
+
+describe('a compressed run', () => {
+  const none = { params: {}, capture: null, guard: null, skipped: false, output: [] as string[], duration_s: 1 }
+  const tar = ['tar', '--force-local', '-c', '--zstd', '--totals', '-f', '-', '-C', '/homeassistant', '.']
+  const steps = (archiveExit: number) => [
+    { ...none, n: 1, origin: 'core', role: 'archive', title: { code: 'step_archive', params: {} }, why: { code: 'why_archive', params: {} },
+      argv: tar, exit_code: archiveExit, output: ['Total bytes written: 5368709120 (5.0GiB, 61MiB/s)'] },
+    { ...none, n: 2, origin: 'core', role: 'replace', title: { code: 'step_replace', params: {} }, why: { code: 'why_replace', params: {} },
+      argv: [], exit_code: 0 },
+  ]
+  const show = (run: object, exit = 0) => {
+    mockApi({ [`runs/${manualId}`]: { ...manual, run: { ...manual.run, files: null, deleted: null, steps: steps(exit), ...run } } })
+    at(manualId)
+  }
+
+  test('shows the archive size and how much of the original it is', async () => {
+    show({ bytes: 1288490188, source_bytes: 5368709120, exit_code: 0 })
+    expect(await screen.findByText('1.2 GB')).toBeInTheDocument()
+    expect(screen.getByText('Archive')).toBeInTheDocument()
+    expect(screen.getByText('about 24 % of the original')).toBeInTheDocument()
+    expect(screen.getByText('tar exit code 0')).toBeInTheDocument()
+    expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+    // the internal replace step is listed like any other, with its reason in place of a command
+    const list = screen.getByRole('list', { name: 'Steps that ran' })
+    await userEvent.click(within(list).getByRole('button', { name: /Replace the previous archive/ }))
+    expect(within(list).getByText(/Renames the checked file/)).toBeVisible()
+  })
+
+  test('shows no percentage when tar gave no source size', async () => {
+    show({ bytes: 1288490188, source_bytes: null, exit_code: 0 })
+    expect(await screen.findByText('1.2 GB')).toBeInTheDocument()
+    expect(screen.queryByText(/about \d+ %/)).not.toBeInTheDocument()
+  })
+
+  test('tar exit 1 is a warning on the step too, and the message says the archive is not exact', async () => {
+    show({ status: 'warning', bytes: 1288490188, source_bytes: 5368709120, exit_code: 1,
+      message: { code: 'archive_inexact', params: { exit_code: 1 } } }, 1)
+    expect(await screen.findByText('exit 1 · warning')).toBeInTheDocument()
+    expect(screen.getByText('Exit 1: files changed while they were read, so the archive is not an exact copy.')).toBeInTheDocument()
+  })
+
+  test('a failed run wrote no archive, so no size is shown', async () => {
+    show({ status: 'failure', bytes: 1288490188, source_bytes: null, exit_code: 2, message: { code: 'archive_no_space', params: {} } }, 2)
+    expect(await screen.findByText('The target ran out of space while writing the archive. The previous archive is untouched.')).toBeInTheDocument()
+    expect(screen.queryByText('Archive')).not.toBeInTheDocument()
+    expect(screen.queryByText('1.2 GB')).not.toBeInTheDocument()
+  })
+})

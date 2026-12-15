@@ -2,19 +2,37 @@
 
 import posixpath
 import re
+import secrets
 from datetime import datetime
 from pathlib import Path
 
 from .models import Capture, Item, Message, Plan, Step, Target
-from .policy import TYPE_PROGRAMS, find_error, rsync_error, source_ok, under
+from .policy import TYPE_PROGRAMS, find_error, rsync_error, source_ok, tar_error, under
 from .system import ALLOWED
 from .typeload import LoadedType, PlanError, load_types
 
-__all__ = ["BUILTIN_TYPES", "FILE_PLACEHOLDER", "LoadedType", "PlanError", "build_plan", "load_types", "mountpoint",
-           "type_ctx"]
+__all__ = ["BUILTIN_TYPES", "FILE_PLACEHOLDER", "LoadedType", "PlanError", "build_plan", "compress_error",
+           "load_types", "mountpoint", "type_ctx"]
 
 BUILTIN_TYPES = Path(__file__).parent / "types"
 FILE_PLACEHOLDER = re.compile(r"^\{file:(\w+)\}$")
+ARCHIVE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # an item id becomes part of a file name on the target
+
+
+def compress_error(item: Item, target: Target) -> Message | None:
+    """Why this item cannot be stored as one archive, or None. An unsaved item has no id yet: that rule waits."""
+    if not item.compress:
+        return None
+    if item.type != "rsync":
+        return Message(code="compress_type", params={"type": item.type})
+    if item.delete:
+        return Message(code="compress_delete")
+    if item.id and not ARCHIVE_ID.fullmatch(item.id):
+        return Message(code="compress_item_id", params={"id": item.id})
+    if target.kind == "drive" and target.filesystem == "vfat":  # no file over 4 GiB
+        return Message(code="compress_vfat", params={"filesystem": "vfat", "target": target.name})
+    return None
+
 
 def mountpoint(root: Path, target: Target) -> str:
     return f"{root.as_posix()}/{target.id}"
@@ -37,6 +55,16 @@ def _core_before(target: Target, mp: str, cred: str) -> list[dict]:
         src, opts = f"{target.host}:{target.share}", f"rw{extra}"
     return [{"title": {"code": "step_mount"}, "why": {"code": "why_mount_share"},
              "argv": ["mount", "-t", "cifs" if target.protocol == "smb" else "nfs", "-o", opts, src, mp]}]
+
+
+def _archive_steps(item: Item, mp: str, dry_run: bool) -> list[dict]:
+    """sweep, archive (tar write), verify (tar read-back), replace; the runner takes the partial's name from verify."""
+    partial = f"{item.id}.tar.zst.partial-{secrets.token_hex(4)}"
+    write = ["tar", "--force-local", "-c", "--zstd", "--totals", "-f", "-", "-C", posixpath.normpath(item.source), "."]
+    read = ["tar", "--force-local", "--zstd", "-t", "-f", f"{mp}/{item.target_path.strip('/')}/{partial}"]
+    return [{"title": {"code": f"step_{role}"}, "why": {"code": f"why_{role}"}, "argv": argv, "role": role,
+             "skipped": dry_run}
+            for role, argv in (("sweep", []), ("archive", write), ("verify", read), ("replace", []))]
 
 
 def _no_listing(path: str):
@@ -65,12 +93,20 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
             return refuse(Message(code="type_not_approved", params={"type": item.type}))
         reason = {"reason": m.error.code, **m.error.params} if m.error else {}
         return refuse(Message(code="type_broken", params={"type": item.type, **reason}))
-    raw = [*_core_before(target, mp, cred),
-           {"title": {"code": "step_df"}, "why": {"code": "why_df"}, "argv": ["df", "--output=avail", "-B1", mp]}]
+    if e := compress_error(item, target):
+        return refuse(e)
+    raw = _core_before(target, mp, cred)
+    if item.compress and target.kind == "drive" and target.filesystem in ("auto", "", None):
+        # so the runner can refuse vfat (no file over 4 GiB) once the mounted drive says what it is
+        raw.append({"title": {"code": "step_fstype"}, "why": {"code": "why_fstype"}, "role": "fstype",
+                    "argv": ["blkid", "-s", "TYPE", "-o", "value", "{device}"]})
+    raw.append({"title": {"code": "step_df"}, "why": {"code": "why_df"}, "argv": ["df", "--output=avail", "-B1", mp]})
+    if item.compress:  # the core writes the archive: the type's own copy step is not emitted
+        raw += _archive_steps(item, mp, dry_run)
     origin = ["core"] * len(raw)
-    roles = ["mount" if s["argv"][0] == "mount" else None for s in raw]
+    roles = [s.get("role") or ("mount" if s["argv"][0] == "mount" else None) for s in raw]
     try:
-        own = t.steps(item.model_dump(), type_ctx(target, mp, dry_run, extra_ctx))
+        own = [] if item.compress else t.steps(item.model_dump(), type_ctx(target, mp, dry_run, extra_ctx))
     except PlanError as e:  # the choke point turns everything a type does wrong into one of these
         return refuse(Message(code=e.code, params=e.params))
     raw += own
@@ -99,6 +135,8 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
             return refuse(e)
         if argv and argv[0] == "find" and (e := find_error(argv, item.source)):
             return refuse(e)
+        if argv and argv[0] == "tar" and (e := tar_error(argv, posixpath.normpath(item.source), mp)):
+            return refuse(e)
         for i, a in enumerate(argv):
             if m := FILE_PLACEHOLDER.match(a):
                 # a captured list may only feed `rsync --files-from`, once, after the step that captured it
@@ -113,6 +151,7 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
                 return refuse(Message(code="capture_misuse", params={"name": name}))
             captured.add(name)
         steps.append(Step(n=n, origin=o, role=role, title=Message(**title), why=Message(**why) if why else None,
-                          argv=argv, skipped=bool(s.get("skipped")) or not argv,
+                          # sweep and replace have no argv: the runner does them itself
+                          argv=argv, skipped=bool(s.get("skipped")) or (not argv and role not in ("sweep", "replace")),
                           capture=Capture(**cap) if cap else None, guard=s.get("guard")))
     return Plan(steps=steps, programs=list(ALLOWED))

@@ -162,3 +162,101 @@ test.each([
   expect(screen.getByRole('link', { name: link })).toHaveAttribute('href', '/settings')
   await i18n.changeLanguage('en')
 })
+
+describe('Compress', () => {
+  const it5item = api['items/it5'] as object
+  const latest = /Only the latest archive is kept/
+  const live = /Files that change while the archive is written/
+  const compress = () => screen.getByRole('switch', { name: 'Compress' })
+
+  test('the switch follows Delete; turning it on shows the latest-only and live-file notes and saves compress', async () => {
+    const calls = mockApi()
+    renderPage(<ItemEditor />, it5)
+    await screen.findByLabelText('Name')
+    const del = screen.getByText('Delete files on the target that are gone from the source')
+    expect(del.compareDocumentPosition(compress()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(compress()).toHaveAttribute('aria-checked', 'false')
+    expect(compress()).toBeEnabled()
+    expect(screen.queryByText(latest)).not.toBeInTheDocument()
+
+    await userEvent.click(compress())
+    expect(compress()).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText(latest)).toBeVisible()
+    expect(screen.getByText(live)).toBeVisible()
+    expect(compress()).toHaveAccessibleDescription(latest)
+    expect(compress()).toHaveAccessibleDescription(live)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('navigated away')
+    expect(writes(calls)).toEqual([{ call: 'PUT items/it5', body: { ...it5item, compress: true } }])
+  })
+
+  test('an Immich item cannot compress, and the reason is on screen', async () => {
+    mockApi({ types: [{ id: 'immich', name: 'Immich', version: '1', builtin: true, error: null }] })
+    renderPage(<ItemEditor />, { path: '/items/:id', url: '/items/it4' })
+    const reason = await screen.findByText('Compress only works for the built-in rsync type, not for immich.')
+    expect(compress()).toBeDisabled()
+    expect(reason).toBeVisible()
+    expect(compress()).toHaveAccessibleDescription(/not for immich/)
+  })
+
+  test('with Delete on the switch is off and says why; a compressed item can still be turned off', async () => {
+    mockApi({ 'items/it5': { ...it5item, delete: true } })
+    renderPage(<ItemEditor />, it5)
+    expect(await screen.findByText(/Compress cannot be combined with deleting on the target/)).toBeVisible()
+    expect(compress()).toBeDisabled()
+    expect(compress()).toHaveAttribute('aria-checked', 'false')
+  })
+
+  test('a switch that is already on stays usable when the item stops being eligible', async () => {
+    mockApi({ 'items/it5': { ...it5item, delete: true, compress: true } })
+    renderPage(<ItemEditor />, it5)
+    expect(await screen.findByText(/Compress cannot be combined with deleting on the target/)).toBeVisible()
+    expect(compress()).toBeEnabled()
+    await userEvent.click(compress())
+    expect(compress()).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText(latest)).not.toBeInTheDocument()
+  })
+
+  test('a FAT32 target disables it and names exFAT or ext4', async () => {
+    const targets = api.targets as { id: string }[]
+    const fat = { ...targets[0], id: 'tg9', name: 'old-stick', filesystem: 'vfat' }
+    mockApi({ targets: [...targets, fat] })
+    renderPage(<ItemEditor />, it5)
+    await screen.findByLabelText('Name')
+    expect(compress()).toBeEnabled()
+    await choose('Target', 'old-stick · USB drive, FAT32')
+    expect(compress()).toBeDisabled()
+    expect(screen.getByText(/old-stick is formatted as vfat \(FAT32\).*exFAT or ext4/)).toBeVisible()
+  })
+
+  test('a source under /media gets the "barely compresses" note and can still be saved', async () => {
+    const check = api['POST items/check'] as { checks: unknown[] }
+    const calls = mockApi({
+      'items/it5': { ...it5item, source: '/media/photos', compress: true },
+      'POST items/check': { ...check, checks: [...check.checks, { level: 'warning', message: { code: 'compress_media', params: {} } }] },
+    })
+    renderPage(<ItemEditor />, it5)
+    expect(await screen.findByText(/Photos, videos and Home Assistant backups are already compressed/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('navigated away')
+    expect(writes(calls).map((c) => c.call)).toEqual(['PUT items/it5'])
+  })
+
+  test.each([
+    ['compress_type', { type: 'immich' }, 'Compress only works for the built-in rsync type, not for immich.'],
+    ['compress_delete', {}, 'Compress cannot be combined with deleting on the target. A single archive has no files to delete.'],
+    ['compress_vfat', { filesystem: 'vfat', target: 'old-stick' }, /old-stick is formatted as vfat/],
+  ])('a refused save (422 %s) shows the translated message, not the code', async (code, params, text) => {
+    mockApi()
+    const ok = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => init?.method === 'PUT'
+      ? new Response(JSON.stringify({ detail: { code, params } }), { status: 422 })
+      : ok(url, init)))
+    renderPage(<ItemEditor />, it5)
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(text)
+    expect(alert).not.toHaveTextContent(code)
+  })
+})

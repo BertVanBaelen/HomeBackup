@@ -1,7 +1,9 @@
 """Executes plans: one run at a time from a FIFO queue, always unmounting, with live rsync progress."""
 
 import asyncio
+import errno
 import os
+import posixpath
 import re
 import shutil
 import time
@@ -10,9 +12,11 @@ from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import archive
+from .archive import ArchiveError
 from .models import Message, Progress, RunDetail, StepResult
 from .overlap import overlaps
-from .plans import FILE_PLACEHOLDER, PlanError
+from .plans import FILE_PLACEHOLDER, PlanError, mountpoint
 from .system import parse_progress, parse_stats
 
 # a password typed into a target's mount options (the Password field is the place for it) never reaches a log
@@ -22,6 +26,8 @@ if TYPE_CHECKING:
     from .store import Store
 
 WARNING_EXITS = {23, 24}  # rsync: partial transfer / files vanished while copying
+TOTALS = re.compile(r"Total bytes written: (\d+)")  # tar --totals, on stderr
+UMOUNT_TRIES, UMOUNT_RETRY_S = 5, 1.0  # a busy target gets a few seconds before it counts as stuck
 
 
 class Conflict(Exception):
@@ -129,11 +135,22 @@ class Runner:
         lists: dict[str, str] = {}  # captured find lists: name -> cleaned file
         tmp = Path(s.data_dir) / "tmp" / run.id
         umount = next((st for st in run.steps if st.role == "umount"), None)
+        # a compressed item: the folder's fd and the partial file live until `finally`
+        mp, rel, final = mountpoint(s.mount_root, target), item.target_path.strip("/"), f"{item.id}.tar.zst"
+        verify = next((st for st in run.steps if st.role == "verify"), None)
+        dfd: int | None = None
+        pfd: int | None = None
+        partial: str | None = None
+        size: int | None = None
+        source_bytes: int | None = None
+        total: int | None = None  # rsync's "Total file size", summed over the run's rsync steps
         self._cancellable = True
         st = None
         try:
             for st, planned in zip(run.steps, plan.steps, strict=True):
                 if failure or st.skipped or st.role == "umount":
+                    if st.role == "archive" and st.skipped and not failure:
+                        log("INFO", self._would_write(posixpath.join(mp, rel, final)))
                     continue
                 if planned.guard is not None:  # a deleting step: look at the source again right before it
                     failure, _ = await self._gate(item, trigger, log, fatal=planned.guard)
@@ -141,15 +158,83 @@ class Runner:
                         continue
                 shown = [device if a == "{device}" else a for a in st.argv]
                 argv = [lists.get(m[1], a) if (m := FILE_PLACEHOLDER.match(a)) else a for a in shown]
+                if st.role in ("sweep", "replace"):  # internal: no program runs
+                    t0 = time.monotonic()
+                    st.exit_code = 1  # until it succeeds: a step that raises shows as failed, not as not run
+                    try:
+                        if st.role == "sweep":
+                            dfd = archive.open_folder(mp, rel, create=True)
+                            for name in archive.sweep(dfd, item.id):
+                                log("INFO", f"Removed leftover {name}")
+                        else:
+                            try:
+                                archive.replace(dfd, partial, final)
+                            except OSError as e:
+                                failure = Message(code="archive_replace_failed", params={"reason": e.strerror or str(e)})
+                            else:
+                                partial = None  # renamed: nothing left to remove
+                                run.bytes, run.source_bytes, run.stored_bytes = size, source_bytes, size
+                                log("INFO", f"Replaced {posixpath.join(mp, rel, final)}")
+                                try:
+                                    archive.sync_folder(dfd)
+                                except OSError as e:  # e.g. EIO on a flaky drive: the archive is in place, maybe not durable
+                                    reason = e.strerror or errno.errorcode.get(e.errno, str(e))
+                                    notes.append(Message(code="archive_not_synced", params={"reason": reason}))
+                                    log("WARN", f"The new archive is in place, but the folder could not be synced: {reason}")
+                        st.exit_code = 1 if failure else 0
+                    finally:
+                        st.duration_s = round(time.monotonic() - t0, 1)
+                        s.history.save(run)
+                    continue
+                if st.role == "archive":
+                    name = posixpath.basename(verify.argv[-1])
+                    pfd = archive.create_partial(dfd, name)
+                    partial = name  # ours from here on: every way out of the run removes it
+                    code, lines = await self._step(run, st, argv, log, pfd, shown)
+                    failure = self._tar_failure(code, lines)
+                    if failure is None:
+                        try:  # off the event loop: a multi-GB flush must not freeze the UI
+                            await self._off_loop(os.fsync, pfd)
+                        except OSError as e:  # e.g. a share that reports the full disk only when flushing
+                            failure = self._flush_failure(e, code)
+                    size = os.fstat(pfd).st_size  # reported only once the archive has replaced the previous one
+                    fd, pfd = pfd, None  # Linux releases the fd even when close fails: never close it twice
+                    try:
+                        os.close(fd)
+                    except OSError as e:  # CIFS/NFS report deferred write errors here
+                        failure = failure or self._flush_failure(e, code)
+                    run.exit_code = code
+                    source_bytes = next((int(m[1]) for line in reversed(lines) if (m := TOTALS.search(line))), None)
+                    if code == 1 and not failure:  # a file changed or vanished while tar read it: not an exact copy
+                        notes.append(Message(code="archive_inexact", params={"exit_code": 1}))
+                    continue
+                if st.role == "verify":
+                    null = os.open(os.devnull, os.O_WRONLY)
+                    try:
+                        code, _ = await self._step(run, st, argv, log, null, shown)
+                    finally:
+                        os.close(null)
+                    if code != 0:
+                        failure = Message(code="archive_verify_failed", params={"exit_code": code})
+                        run.exit_code = code
+                    continue
                 if argv[0] == "mount":
                     Path(argv[-1]).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point
+                    if umount and os.path.ismount(argv[-1]):  # a run before could not unmount it (still busy then)
+                        log("WARN", "Target still mounted from an earlier run: unmounting")
+                        await self._umount(run, umount.model_copy(), log)  # a copy: the plan's last step keeps its own result
                 raw = None
                 if planned.capture:
                     tmp.mkdir(parents=True, exist_ok=True)
                     raw = str(tmp / f"{planned.capture.name}.raw")
                 code, lines = await self._step(run, st, argv, log, raw, shown)
                 prog = argv[0]
-                if prog == "blkid":
+                if st.role == "fstype":  # not the device lookup: it reads the mounted drive's filesystem
+                    if code != 0:
+                        failure = Message(code="step_failed", params={"step": st.n, "exit_code": code})
+                    elif lines and lines[0].strip() == "vfat":  # no file over 4 GiB
+                        failure = Message(code="compress_vfat", params={"filesystem": "vfat", "target": target.name})
+                elif prog == "blkid":
                     if code != 0 or not lines:
                         failure = Message(code="target_not_found", params={"target": target.name, "label": target.ident or ""})
                     else:
@@ -187,6 +272,9 @@ class Runner:
                     run.files = (run.files or 0) + stats.get("files", 0)
                     run.bytes = (run.bytes or 0) + stats.get("bytes", 0)
                     run.deleted = (run.deleted or 0) + stats.get("deleted", 0)
+                    # shortcut: a step with no total goes unnoticed (the sum understates), upgrade if a plan can omit --stats
+                    if "total" in stats:
+                        total = (total or 0) + stats["total"]
                     run.exit_code = code
                     vanished += sum("vanished" in line for line in lines)
                     if code in WARNING_EXITS:
@@ -198,14 +286,31 @@ class Runner:
         except asyncio.CancelledError:
             failure = Message(code="cancelled")
             log("WARN", "Cancelled by the user")
+        except ArchiveError as e:
+            failure = Message(code=e.code, params=e.params)
+            log("ERROR", f"Archive: {e.code} {e.params}")
         except Exception as e:  # noqa: BLE001 - e.g. a program missing on the host: fail the run, never hang
             failure = Message(code="step_failed", params={"step": st.n if st else 0, "exit_code": -1})
             log("ERROR", f"{type(e).__name__}: {e}")
         finally:
             self._cancellable = False
             shutil.rmtree(tmp, ignore_errors=True)
+            if pfd is not None:
+                try:
+                    os.close(pfd)
+                except OSError as e:  # the partial is removed and the target unmounted all the same
+                    log("ERROR", f"Cannot close {partial}: {e}")
+            if dfd is not None:  # closed before unmounting, or the mount stays busy
+                try:
+                    if partial:
+                        archive.remove_partial(dfd, partial)
+                        log("INFO", f"Removed {partial}")
+                except OSError as e:
+                    log("ERROR", f"Cannot remove {partial}: {e}")
+                finally:
+                    os.close(dfd)
             if umount and mounted:
-                code, _ = await self._step(run, umount, umount.argv, log)
+                code = await self._umount(run, umount, log)
                 if code != 0 and not failure:
                     failure = Message(code="umount_failed", params={"exit_code": code})
 
@@ -221,6 +326,11 @@ class Runner:
                 run.message = notes[0]
         else:
             run.status = "success"
+        # Only a real, good run of a type that copies the whole source says what the target holds. Immich recent copies
+        # a window, a user type may copy anything, and a compressed item has no rsync step (its archive set it above).
+        if (total is not None and trigger != "dry_run" and run.status != "failure"
+                and (item.type == "rsync" or (item.type == "immich" and item.immich_mode == "full"))):
+            run.stored_bytes = total
         log("ERROR" if failure else "WARN" if warn_exit or notes else "INFO",
             f"Result: {run.status}" + (f" · {failure.code}" if failure else ""))
         s.history.save(run)
@@ -281,7 +391,58 @@ class Runner:
             return bad, []
         return None, notes
 
-    async def _step(self, run: RunDetail, st: StepResult, argv: list[str], log, stdout_to: str | None = None,
+    async def _umount(self, run: RunDetail, st: StepResult, log) -> int:
+        """A busy target gets a few tries (e.g. tar's zstd child holds the partial for up to ~1.5 s)."""
+        code, _ = await self._step(run, st, st.argv, log)
+        for _ in range(UMOUNT_TRIES - 1):
+            if code == 0:
+                break
+            await asyncio.sleep(UMOUNT_RETRY_S)
+            code, _ = await self._step(run, st, st.argv, log)
+        return code
+
+    @staticmethod
+    def _tar_failure(code: int, lines: list[str]) -> Message | None:
+        """tar write: 0 and 1 (a file changed while read) keep the archive; anything else fails the run."""
+        if code in (0, 1):
+            return None
+        if any("No space left on device" in line for line in lines):
+            return Message(code="archive_no_space")
+        if any("File too large" in line for line in lines):
+            return Message(code="archive_too_large")
+        return Message(code="archive_failed", params={"exit_code": code})
+
+    @staticmethod
+    def _flush_failure(e: OSError, code: int) -> Message:
+        if e.errno == errno.ENOSPC:
+            return Message(code="archive_no_space")
+        if e.errno == errno.EFBIG:
+            return Message(code="archive_too_large")
+        return Message(code="archive_failed", params={"exit_code": code})
+
+    @staticmethod
+    async def _off_loop(fn, *args):
+        """`fn` in a thread. A cancel waits for it to finish (its fd must stay open until then), then re-raises."""
+        fut = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+        cancelled = False
+        while not fut.done():
+            try:
+                await asyncio.wait([fut])  # never cancels `fut`, never raises its error
+            except asyncio.CancelledError:
+                cancelled = True
+        if cancelled:
+            raise asyncio.CancelledError
+        return fut.result()
+
+    @staticmethod
+    def _would_write(path: str) -> str:
+        try:
+            size = os.stat(path).st_size  # read-only: a dry run never touches the target
+        except OSError:
+            return f"Dry run: would write {path} (no previous archive)"
+        return f"Dry run: would write {path} (replaces {size} bytes)"
+
+    async def _step(self, run: RunDetail, st: StepResult, argv: list[str], log, stdout_to: str | int | None = None,
                     shown: list[str] | None = None) -> tuple[int, list[str]]:
         lines: list[str] = []
 
@@ -300,7 +461,7 @@ class Runner:
         log("CMD", SECRET_OPTION.sub(r"\1=***", " ".join(shown or argv)))
         t0 = time.monotonic()
         try:
-            code = await (self.s.exec(argv, on_line, stdout_to=stdout_to) if stdout_to else self.s.exec(argv, on_line))
+            code = await (self.s.exec(argv, on_line, stdout_to=stdout_to) if stdout_to is not None else self.s.exec(argv, on_line))
         finally:
             st.duration_s = round(time.monotonic() - t0, 1)
             st.output = lines[-20:]

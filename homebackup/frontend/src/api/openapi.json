@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "HomeBackup",
-  "version": "0.6.0"
+  "version": "0.7.0"
  },
  "paths": {
   "/api/v1/status": {
@@ -1532,6 +1532,11 @@
       "title": "Delete",
       "default": false
      },
+     "compress": {
+      "type": "boolean",
+      "title": "Compress",
+      "default": false
+     },
      "schedule": {
       "type": "string",
       "title": "Schedule"
@@ -1677,6 +1682,11 @@
       "title": "Delete",
       "default": false
      },
+     "compress": {
+      "type": "boolean",
+      "title": "Compress",
+      "default": false
+     },
      "schedule": {
       "type": "string",
       "title": "Schedule"
@@ -1731,6 +1741,16 @@
        }
       ],
       "title": "Last Success"
+     },
+     "stored": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Stored"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -1999,6 +2019,28 @@
       ],
       "title": "Bytes"
      },
+     "source_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Bytes"
+     },
+     "stored_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stored Bytes"
+     },
      "deleted": {
       "anyOf": [
        {
@@ -2146,6 +2188,28 @@
        }
       ],
       "title": "Bytes"
+     },
+     "source_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Bytes"
+     },
+     "stored_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stored Bytes"
      },
      "deleted": {
       "anyOf": [
@@ -2351,7 +2415,12 @@
         "type": "string",
         "enum": [
          "mount",
-         "umount"
+         "umount",
+         "fstype",
+         "sweep",
+         "archive",
+         "verify",
+         "replace"
         ]
        },
        {
@@ -2435,7 +2504,12 @@
         "type": "string",
         "enum": [
          "mount",
-         "umount"
+         "umount",
+         "fstype",
+         "sweep",
+         "archive",
+         "verify",
+         "replace"
         ]
        },
        {
@@ -2532,6 +2606,46 @@
      "title"
     ],
     "title": "StepResult"
+   },
+   "Stored": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "archive",
+       "synced"
+      ],
+      "title": "Kind"
+     },
+     "bytes": {
+      "type": "integer",
+      "title": "Bytes"
+     },
+     "source_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Bytes"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "kind",
+     "bytes",
+     "at"
+    ],
+    "title": "Stored",
+    "description": "What the item's newest good run left on the target, as that run saw it (not read from the target again)."
    },
    "Target": {
     "properties": {

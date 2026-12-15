@@ -1,6 +1,7 @@
 """Talking to the host: allow-listed commands (never through a shell) and parsers for their output."""
 
 import asyncio
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -8,7 +9,7 @@ from typing import Protocol
 
 from .models import Device
 
-ALLOWED = ("mount", "umount", "blkid", "df", "rsync", "find")
+ALLOWED = ("mount", "umount", "blkid", "df", "rsync", "find", "tar")  # tar: core only (policy.TYPE_PROGRAMS)
 
 
 class NotAllowed(Exception):
@@ -16,7 +17,8 @@ class NotAllowed(Exception):
 
 
 class Exec(Protocol):
-    async def __call__(self, argv: list[str], on_line: Callable[[str], None], stdout_to: str | None = None) -> int: ...
+    async def __call__(self, argv: list[str], on_line: Callable[[str], None],
+                       stdout_to: str | int | None = None) -> int: ...
 
 
 def check_argv(argv: list[str]):
@@ -24,18 +26,29 @@ def check_argv(argv: list[str]):
         raise NotAllowed(argv[0] if argv else "")
 
 
-async def real_exec(argv: list[str], on_line: Callable[[str], None], stdout_to: str | None = None) -> int:
+def _create_exclusive(path: str) -> int:
+    """A new file, mode 0600; an existing file or link at `path` is FileExistsError (never truncated or followed)."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    return os.open(path, flags, 0o600)
+
+
+async def real_exec(argv: list[str], on_line: Callable[[str], None], stdout_to: str | int | None = None) -> int:
     """Runs one allow-listed program; cancelling the awaiting task terminates it.
 
-    With `stdout_to` the program's stdout goes to that file as raw bytes (e.g. `find -print0`) and only
-    stderr is read line by line."""
+    With `stdout_to` the program's stdout goes, as raw bytes (e.g. `find -print0`), to that open fd (left open
+    for the caller) or to a new file created at that path, and only stderr is read line by line."""
     check_argv(argv)
-    if stdout_to:
-        with open(stdout_to, "wb") as out:  # noqa: ASYNC230 - opening a local temp file is instant
-            proc = await asyncio.create_subprocess_exec(*argv, stdout=out, stderr=asyncio.subprocess.PIPE)
-            return await _pump(proc, proc.stderr, on_line)
+    env = {k: v for k, v in os.environ.items() if k != "TAR_OPTIONS"}  # GNU tar would read options from it
+    if stdout_to is not None:
+        out = stdout_to if isinstance(stdout_to, int) else _create_exclusive(stdout_to)
+        try:
+            proc = await asyncio.create_subprocess_exec(*argv, stdout=out, stderr=asyncio.subprocess.PIPE, env=env)
+        finally:
+            if not isinstance(stdout_to, int):
+                os.close(out)  # the child holds its own copy
+        return await _pump(proc, proc.stderr, on_line)
     proc = await asyncio.create_subprocess_exec(
-        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=env)
     return await _pump(proc, proc.stdout, on_line)
 
 
@@ -90,9 +103,10 @@ def parse_progress(line: str) -> tuple[int, float, int, int] | None:
 
 
 def parse_stats(lines: list[str]) -> dict[str, int]:
-    """Counts from `rsync --stats`."""
+    """Counts from `rsync --stats`; `total` is "Total file size" (everything rsync looked at), not what it moved."""
     want = {"files": r"Number of regular files transferred: ([\d,.]+)",
             "bytes": r"Total transferred file size: ([\d,.]+)",
+            "total": r"Total file size: ([\d,.]+)",
             "deleted": r"Number of deleted files: ([\d,.]+)"}
     out = {}
     for key, rx in want.items():
@@ -113,6 +127,18 @@ async def port_open(host: str, port: int, timeout: float = 2) -> bool:
 
 # --- demo / test executor ------------------------------------------------------------------
 
+def _write_out(stdout_to: str | int | None, data: bytes):
+    """What a program would print to `stdout_to`: an open fd (left open) or a new file at that path."""
+    if stdout_to is None:
+        return
+    fd = stdout_to if isinstance(stdout_to, int) else _create_exclusive(stdout_to)
+    try:
+        os.write(fd, data)
+    finally:
+        if not isinstance(stdout_to, int):
+            os.close(fd)
+
+
 class FakeExec:
     """Simulates the allow-listed programs, for demo mode and tests (no root, no Linux needed)."""
 
@@ -120,13 +146,15 @@ class FakeExec:
                  rsync_bytes: int = 6 * 1024**3, exit_codes: dict[str, int] | None = None):
         self.devices, self.free = devices, free
         self.rsync_seconds, self.rsync_bytes = rsync_seconds, rsync_bytes
+        self.rsync_total = 4 * rsync_bytes  # "Total file size": every file in the transfer, not just the ones moved
         self.exit_codes = exit_codes or {}
         self.calls: list[list[str]] = []
         # tests: called with every argv before it is simulated; an int return value is the exit code
         self.on_call: Callable[[list[str]], int | None] | None = None
         self.find_output: list[bytes] | None = None  # what `find` lists; None = a believable sample
 
-    async def __call__(self, argv: list[str], on_line: Callable[[str], None], stdout_to: str | None = None) -> int:
+    async def __call__(self, argv: list[str], on_line: Callable[[str], None],
+                       stdout_to: str | int | None = None) -> int:
         check_argv(argv)
         self.calls.append(argv)
         prog = argv[0]
@@ -135,15 +163,26 @@ class FakeExec:
             root = argv[1].rstrip("/").encode()
             files = self.find_output if self.find_output is not None else [
                 root + b"/library/admin/2026/11/IMG_2214.HEIC", root + b"/upload/family/2026/10/PXL_20261031.jpg"]
-            if stdout_to:
-                with open(stdout_to, "wb") as f:  # noqa: ASYNC230
-                    f.write(b"".join(p + b"\0" for p in files))
+            _write_out(stdout_to, b"".join(p + b"\0" for p in files))
             return self.exit_codes.get("find", 0) if forced is None else forced
+        if prog == "tar" and "-c" in argv:  # like real tar: the output exists whatever the exit code
+            _write_out(stdout_to, b"FAKE-TAR-ZST")
+            on_line("Total bytes written: 10240 (10KiB, 1MiB/s)")
+            return self.exit_codes.get("tar", 0) if forced is None else forced
         if forced is not None:
             return forced
         if prog in self.exit_codes:
             return self.exit_codes[prog]
+        if prog == "tar":
+            if argv[1:] == ["--version"]:
+                on_line("tar (GNU tar) 1.35")
+            return 0
         if prog == "blkid":
+            if argv[1:3] == ["-s", "TYPE"]:
+                dev = next((d for d in self.devices if d.device == argv[-1]), None)
+                if dev:
+                    on_line(dev.filesystem or "")
+                return 0 if dev else 2
             if argv[1:3] == ["-o", "export"]:
                 for d in self.devices:
                     on_line(f"DEVNAME={d.device}\nUUID={d.uuid or ''}\nLABEL={d.label or ''}\nTYPE={d.filesystem or ''}\n")
@@ -168,6 +207,7 @@ class FakeExec:
                 left = int(self.rsync_seconds * (steps - i) / steps)
                 on_line(f"{done:,} {100 * i // steps}%  38.00MB/s  0:{left // 60:02d}:{left % 60:02d}")
             on_line("Number of regular files transferred: 1,204")
+            on_line(f"Total file size: {self.rsync_total:,} bytes")
             on_line(f"Total transferred file size: {self.rsync_bytes:,} bytes")
             on_line("Number of deleted files: 0")
             return 0

@@ -13,6 +13,7 @@
     "how_source": "De bron is alleen-lezen. Er wordt niets naar geschreven, en niets verlaat je Home Assistant.",
     "origin_title": "Waar de stappen vandaan komen",
     "origin_text": "Het type {{type}} bouwt dit plan. HomeBackup voegt de stappen eromheen toe, voor elk type dezelfde.",
+    "origin_text_archive": "Met Comprimeren aan bouwt HomeBackup het hele plan zelf. Het type {{type}} voegt geen stappen toe.",
     "origin_steps_one": "Stap {{list}}.",
     "origin_steps_other": "Stappen {{list}}.",
     "range": "{{from}} tot {{to}}",
@@ -47,10 +48,15 @@
     "n_commands_other": "{{count}} opdrachten",
     "skipped": "Overgeslagen",
     "device_note": "{device} wordt ingevuld met de schijf die de zoekstap vond.",
+    "internal": "Interne stap",
+    "archive_note": "tar schrijft naar een tijdelijk bestand. Na het nalezen vervangt dat bestand {{path}} op het doel.",
     "result_title": "Hoe het resultaat bepaald wordt",
     "result_success": "rsync eindigde met exitcode 0.",
     "result_warning": "Exitcode 23 (gedeeltelijke overdracht) of 24 (bestanden verdwenen tijdens het kopiëren).",
     "result_failure": "Elke andere exitcode, of een probleem bij het zoeken, koppelen of ontkoppelen van het doel, een mislukte controle of een conflict.",
+    "result_success_archive": "tar eindigde met exitcode 0 en het nieuwe archief doorstond het nalezen.",
+    "result_warning_archive": "tar-exitcode 1: bestanden veranderden terwijl ze gelezen werden. Het archief is geen exacte kopie, maar vervangt na het nalezen toch het vorige.",
+    "result_failure_archive": "Elke andere exitcode, een mislukt nalezen, een volle of ongeschikte schijf (zoals FAT32), of een probleem bij het zoeken, koppelen of ontkoppelen van het doel. Het vorige archief blijft staan.",
     "calls": "Roept {{hook}} aan",
     "calls_none": "Geen script"
   }

@@ -575,6 +575,11 @@ export interface components {
              * @default false
              */
             delete: boolean;
+            /**
+             * Compress
+             * @default false
+             */
+            compress: boolean;
             /** Schedule */
             schedule: string;
             /** @default {} */
@@ -632,6 +637,11 @@ export interface components {
              * @default false
              */
             delete: boolean;
+            /**
+             * Compress
+             * @default false
+             */
+            compress: boolean;
             /** Schedule */
             schedule: string;
             /** @default {} */
@@ -643,6 +653,7 @@ export interface components {
             recent: ("success" | "warning" | "failure" | "running")[];
             /** Last Success */
             last_success: string | null;
+            stored?: components["schemas"]["Stored"] | null;
         };
         /** Listing */
         Listing: {
@@ -743,6 +754,10 @@ export interface components {
             files?: number | null;
             /** Bytes */
             bytes?: number | null;
+            /** Source Bytes */
+            source_bytes?: number | null;
+            /** Stored Bytes */
+            stored_bytes?: number | null;
             /** Deleted */
             deleted?: number | null;
             /** Exit Code */
@@ -792,6 +807,10 @@ export interface components {
             files?: number | null;
             /** Bytes */
             bytes?: number | null;
+            /** Source Bytes */
+            source_bytes?: number | null;
+            /** Stored Bytes */
+            stored_bytes?: number | null;
             /** Deleted */
             deleted?: number | null;
             /** Exit Code */
@@ -868,7 +887,7 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: ("mount" | "umount") | null;
+            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace") | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**
@@ -892,7 +911,7 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: ("mount" | "umount") | null;
+            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace") | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**
@@ -917,6 +936,26 @@ export interface components {
              * @default []
              */
             output: string[];
+        };
+        /**
+         * Stored
+         * @description What the item's newest good run left on the target, as that run saw it (not read from the target again).
+         */
+        Stored: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "archive" | "synced";
+            /** Bytes */
+            bytes: number;
+            /** Source Bytes */
+            source_bytes?: number | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
         };
         /** Target */
         Target: {

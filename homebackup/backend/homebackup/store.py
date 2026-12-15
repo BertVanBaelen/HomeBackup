@@ -36,6 +36,7 @@ from .models import (
     RunDetail,
     Settings,
     Status,
+    Stored,
     Target,
     TargetIn,
     TargetStatus,
@@ -43,8 +44,8 @@ from .models import (
     TargetView,
 )
 from .overlap import overlaps
-from .plans import BUILTIN_TYPES, PlanError, build_plan, load_types, mountpoint, type_ctx
-from .policy import SOURCE_ROOTS
+from .plans import BUILTIN_TYPES, PlanError, build_plan, compress_error, load_types, mountpoint, type_ctx
+from .policy import SOURCE_ROOTS, under
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
 from .typeload import Approvals, fingerprint, read_files
@@ -58,6 +59,14 @@ class InUse(Exception):
 
 class BadPath(Exception):
     pass
+
+
+class Refused(Exception):
+    """A save the rules refuse; `message` is the reason the UI translates."""
+
+    def __init__(self, message: Message):
+        super().__init__(message.code)
+        self.message = message
 
 
 BROWSE_LIMIT = 500
@@ -108,6 +117,7 @@ class Store:
         self.approvals = Approvals(data_dir / "approved_types.json")
         self.types = load_types(self.type_dirs, self.approvals.load())
         self.last_free: dict[str, int | None] = {}
+        self.archive_problem: Message | None = None  # set by check_archive_tools: compressed items cannot run
         # the read-only source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
         self.runner = Runner(self)
@@ -187,15 +197,15 @@ class Store:
     def save_item(self, item: Item, item_id: str | None = None) -> Item:
         if item.target_id not in self.targets:
             raise KeyError(item.target_id)
+        item = item.model_copy(update={"id": item_id or new_id("it")})  # the server owns the id, whatever the body says
+        if e := compress_error(item, self.targets[item.target_id]):
+            raise Refused(e)
         self.cfg.check_writable()
         items = self.cfg.config.items
         if item_id is None:
-            item = item.model_copy(update={"id": new_id("it")})
             items.append(item)
         else:
-            idx = next(i for i, x in enumerate(items) if x.id == item_id)  # StopIteration -> 404
-            item = item.model_copy(update={"id": item_id})
-            items[idx] = item
+            items[next(i for i, x in enumerate(items) if x.id == item_id)] = item  # StopIteration -> 404
         self.cfg.save()
         return item
 
@@ -213,9 +223,15 @@ class Store:
         # dry runs say nothing about the backup: they never hide the last real or good run, however many there are
         finished = [r for r in self.history.for_item(item.id, 15, real=True) if r.status != "running"]
         ok = self.history.newest(item.id, good=True)
+        stored = None
+        if ok and ok.stored_bytes is not None:
+            # rsync runs always set `files` and archive runs never do: that is what tells the two apart
+            stored = Stored(kind="archive" if ok.files is None else "synced", bytes=ok.stored_bytes,
+                            source_bytes=ok.source_bytes, at=ok.started)
         return ItemView(**item.model_dump(), next_run=self._next_run(item),
                         last_run=next(iter(self.history.for_item(item.id, 1)), None),
-                        recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None)
+                        recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None,
+                        stored=stored)
 
     def entity_states(self) -> dict[str, dict]:
         """What Home Assistant shows for every item: entity id -> {"state", "attributes"}."""
@@ -242,6 +258,10 @@ class Store:
         if target is None:
             checks.append(Check(level="error", message=Message(code="target_unknown")))
         else:
+            if e := compress_error(item, target):
+                checks.append(Check(level="error", message=e))
+            if item.compress and any(under(item.source, r) for r in ("/media", "/backup")):  # barely compressible
+                checks.append(Check(level="warning", message=Message(code="compress_media")))
             loaded = self.types.get(item.type)
             if loaded is None:
                 checks.append(Check(level="error", message=Message(code="type_not_installed", params={"type": item.type})))
@@ -259,8 +279,8 @@ class Store:
             checks += overlaps(self, item)
             if loaded is not None and loaded.steps is not None:
                 plan = self.plan_for(item)
-                if plan.error:
-                    checks.append(Check(level="error", message=plan.error))
+                if plan.error and (err := Check(level="error", message=plan.error)) not in checks:  # compress_error
+                    checks.append(err)
                 try:
                     if pre := self.preflight(item):
                         checks += [Check(level="error", message=Message(**m)) for m in pre["errors"]]
@@ -284,6 +304,8 @@ class Store:
             except BadPath:
                 return Plan(steps=[], programs=plan.programs,
                             error=Message(code="source_resolves_outside_roots", params={"source": item.source}))
+        if plan.error is None and item.compress and self.archive_problem:
+            return Plan(steps=[], programs=plan.programs, error=self.archive_problem)
         if notes and plan.error is None:
             try:
                 pre = self.preflight(item)
@@ -293,8 +315,24 @@ class Store:
                 if pre:
                     plan.notes = ([Check(level="error", message=Message(**m)) for m in pre["errors"]]
                                   + [Check(level="warning", message=Message(**m)) for m in pre["notes"]])
+            if item.compress and any(under(item.source, r) for r in ("/media", "/backup")):
+                plan.notes.append(Check(level="warning", message=Message(code="compress_media")))
             plan.notes += overlaps(self, item)
         return plan
+
+    async def check_archive_tools(self):
+        """Once at start-up: GNU tar (busybox tar lacks what the archive steps use) and zstd, or archive_problem."""
+        lines: list[str] = []
+        try:
+            code = await self.exec(["tar", "--version"], lines.append)
+        except Exception as e:  # noqa: BLE001 - a broken exec means no usable tar; the add-on must still start
+            logging.getLogger("homebackup").warning("tar --version failed: %s: %s", type(e).__name__, e)
+            code = -1
+        tool = ("tar" if code != 0 or not lines or "GNU tar" not in lines[0]
+                else "zstd" if shutil.which("zstd") is None else None)
+        self.archive_problem = Message(code="archive_tools_missing", params={"tool": tool}) if tool else None
+        if tool:
+            logging.getLogger("homebackup").warning("%s not found: items with compress on cannot run", tool)
 
     def type_ctx(self) -> dict:
         """What types get beyond the plan basics: the store clock and read-only, source-mapped file access."""

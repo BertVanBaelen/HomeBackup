@@ -3,6 +3,7 @@
 Back up Home Assistant, Immich and media folders to USB drives and network shares (SMB and NFS) with rsync, and see every run from a panel in the sidebar.
 
 - Copies your folders to a target you choose. Targets are USB drives (found by UUID or label) and SMB/NFS shares; HomeBackup mounts them itself.
+- Can store an item as one compressed archive (`tar.zst`, latest only, checked by reading it back) instead of a copy, to save space.
 - Runs on a schedule, in the Home Assistant time zone, one run at a time. Calls a Home Assistant script when a run ends.
 - Presets for Generic folders and for Immich (database dumps first, then the media). You can add your own backup types.
 - Shows a plan before it runs (dry run included), a history of runs with their logs, and what needs attention.
@@ -23,7 +24,7 @@ This add-on asks for more than most. They are needed to mount drives and shares,
 | `addon_config` (read and write) | Its own `homebackup.yaml` and your backup types. |
 | `homeassistant_api` | Lists your scripts and calls the ones you choose as hooks. |
 
-HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync` and `find`, never through a shell. Share passwords are kept in the add-on's private `/data`, never in `homebackup.yaml` or a log.
+HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync`, `find` and, for compressed items, `tar` (which starts `zstd`), never through a shell. Share passwords are kept in the add-on's private `/data`, never in `homebackup.yaml` or a log.
 
 ## More
 

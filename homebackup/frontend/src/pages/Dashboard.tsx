@@ -8,7 +8,7 @@ import {
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
 import { RunStrip } from '@/components/hb/RunStrip'
 import { FG, StatusIcon } from '@/components/hb/Status'
-import { bytes, clock, dayLabel, duration, scheduleText } from '@/lib/format'
+import { archivePct, bytes, clock, dayLabel, duration, scheduleText } from '@/lib/format'
 import { msg } from '@/lib/messages'
 
 const pill = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-[18px] font-semibold no-underline'
@@ -209,6 +209,14 @@ function ItemRow({ it, route, status }: { it: ItemView; route: string; status: S
     : last.ended && last.bytes != null
       ? `${duration((+new Date(last.ended) - +new Date(last.started)) / 1000)} · ${bytes(last.bytes)}` : ''
   const next = it.next_run ? dayLabel(new Date(it.next_run), now, tz) : t('dashboard.disabled')
+  // what the newest good run left on the target (from the run, not read from the target now); nothing when unknown
+  const stored = it.stored
+  const pct = stored?.kind === 'archive' ? archivePct(stored) : null
+  const storedKey = stored?.kind === 'synced' ? 'stored_synced' : pct ? 'stored_archive_pct' : 'stored_archive'
+  const storedLine = stored && t(`dashboard.${storedKey}`, {
+    size: bytes(stored.bytes), pct, day: dayLabel(new Date(stored.at), now, tz, { time: false }),
+  })
+  const storedText = storedLine && <span className="text-[12.5px] [overflow-wrap:anywhere] text-faint">{storedLine}</span>
 
   const actions = (
     <div className="flex shrink-0 justify-end gap-1">
@@ -249,6 +257,7 @@ function ItemRow({ it, route, status }: { it: ItemView; route: string; status: S
           <div className="flex min-w-0 flex-col gap-0.5">
             {name}
             <span className="truncate font-mono text-xs text-faint">{route}</span>
+            {storedText}
           </div>
         </div>
         <RunStrip results={it.recent} />
@@ -269,6 +278,7 @@ function ItemRow({ it, route, status }: { it: ItemView; route: string; status: S
           <div className="flex min-w-0 flex-auto flex-col gap-0.5">
             {name}
             <span className="font-mono text-xs [overflow-wrap:anywhere] text-faint">{route}</span>
+            {storedText}
           </div>
           <div className="-mt-2">{actions}</div>
         </div>

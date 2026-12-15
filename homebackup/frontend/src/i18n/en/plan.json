@@ -13,6 +13,7 @@
     "how_source": "The source is read-only. Nothing is written to it, and nothing leaves your Home Assistant.",
     "origin_title": "Where the steps come from",
     "origin_text": "The {{type}} type builds this plan. HomeBackup adds the steps around it, the same for every type.",
+    "origin_text_archive": "With Compress on, HomeBackup builds the whole plan itself. The {{type}} type adds no steps.",
     "origin_steps_one": "Step {{list}}.",
     "origin_steps_other": "Steps {{list}}.",
     "range": "{{from}} to {{to}}",
@@ -47,10 +48,15 @@
     "n_commands_other": "{{count}} commands",
     "skipped": "Skipped",
     "device_note": "{device} is filled in with the drive found in the find step.",
+    "internal": "Internal step",
+    "archive_note": "tar writes into a temporary file. After the read-back, that file replaces {{path}} on the target.",
     "result_title": "How the result is decided",
     "result_success": "rsync ended with exit code 0.",
     "result_warning": "Exit code 23 (partial transfer) or 24 (files vanished while copying).",
     "result_failure": "Any other exit code, or a problem finding, mounting or unmounting the target, a failed check or a conflict.",
+    "result_success_archive": "tar ended with exit code 0 and the new archive passed the read-back.",
+    "result_warning_archive": "tar exit code 1: files changed while they were read. The archive is not an exact copy, but it still replaces the previous one after the read-back.",
+    "result_failure_archive": "Any other exit code, a failed read-back, a full or unsuitable target (such as FAT32), or a problem finding, mounting or unmounting the target. The previous archive stays.",
     "calls": "Calls {{hook}}",
     "calls_none": "No script"
   }

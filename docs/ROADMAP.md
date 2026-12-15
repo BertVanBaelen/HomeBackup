@@ -10,8 +10,8 @@ HomeBackup is a Home Assistant add-on that copies HA data, Immich and media to U
 | 3 | 0.3.0 | Backup engine: plan and run ✅ | `add-real-backups` |
 | 4 | 0.4.0 | Schedules, conflicts, hooks ✅ | `add-scheduler`, `add-hooks` |
 | 5 | 0.5.0 | Immich preset, user types, overlap ✅ | `add-immich-type`, `add-user-types`, `add-overlap-check` |
-| 6 | 0.6.0 | Real-device checks, hardening, HA integration and polish | `release-0-6` |
-| 7 | 0.7.0 | Archive output (zip/tar): space saving | analysis, change `add-archive-output` written |
+| 6 | 0.6.0 | Real-device checks, hardening, HA integration and polish ✅ | `release-0-6` |
+| 7 | 0.7.0 | Archive output (tar.zst): space saving (built, real-device check open) | `add-archive-output` |
 | 8 | 0.8.0 | Restore: copy all items back | analysis, change `add-restore` written |
 | 9 | 0.9.0 | Cloud targets: Cloudflare R2, Hetzner Storage Box | analysis, change `add-cloud-targets` written |
 | 10 | 1.0.0 | Final check and release | `release-1-0` |
@@ -61,7 +61,7 @@ Goal: the Immich type as designed.
 - Recent mode (window in months/days, per-user library folders with `-R`), Full mode, ordering (DB dumps first), thumbnails and encoded video optional.
 - Overlap check between items that share a destination.
 
-## Phase 6: Real-device checks, hardening, HA integration and polish (0.6.0)
+## Phase 6: Real-device checks, hardening, HA integration and polish (0.6.0) ✅
 Planned as one OpenSpec change, `release-0-6` (see its `tasks.md`).
 - First, verify phases 3 to 5 on a real Home Assistant. Every earlier change still lists "check on a real HA instance" as an open follow-up; results go in `docs/VERIFICATION.md`. Includes trying a Hetzner Storage Box as an SMB share target with `seal`.
 - HA entities per item (last result, last good run, next run) for automations and dashboards. REST states or MQTT is decided by a spike.
@@ -70,11 +70,12 @@ Planned as one OpenSpec change, `release-0-6` (see its `tasks.md`).
 - CI, bookkeeping (README, stale task boxes, archiving the finished changes), and the upgrade path: a config version guard (a newer file is refused, not damaged) and a history database schema stamp. Migrations are written when the first one is needed.
 - Small hardening found while analysing the next features (Test target mount point, source real paths, credential file modes, retention keeping the last good run), and the shared prerequisite for 0.7 and 0.9: explicit step roles in plans and the runner, with no behaviour change.
 
-## Phase 7: Archive output (0.7.0)
-Goal: any item can store its data as a compressed archive, for space saving. Analysis: [archives](superpowers/specs/2026-12-07-archive-analysis.md).
+## Phase 7: Archive output (0.7.0): built, real-device check open
+Goal: a built-in rsync item can store its data as a compressed archive, for space saving. Analysis: [archives](superpowers/specs/2026-12-07-archive-analysis.md).
 - An option on any item: store its data as one compressed archive (tar.zst first, zip only if wanted), latest only; written as `.partial`, verified, renamed over the previous archive. Dated versions (keep N) are a later option.
 - Honest about what it saves: compressible data only (HA config, documents), not media, Immich or HA's own tars.
-- Decided (2026-12-07): latest only, available on any item. Still open: the format (DA2) and whether to adopt a dedup tool instead (DA8).
+- Decided (2026-12-07): latest only, available on any item. Built as `add-archive-output`: tar.zst only, for the built-in rsync items (not Immich or user types, not with delete), verified by a full read-back before it replaces the previous archive. The format (DA2), the narrowed eligibility (DA9) and not adopting a dedup tool (DA8) are taken at the design defaults; the product owner has not formally confirmed them.
+- Still open for 0.7.0: the real-device check (USB exFAT and ext4, SMB share; `add-archive-output` task 7.3), a run on aarch64 and on the real HA base image (CI builds amd64 only), the compression ratio of a real HA config folder, the shares' pre-write filesystem check (task 5.5), the CI, accessibility-matrix and api-types runs (task 6.3), and the owner's decisions DA2, DA9, DA8 (task 8.1). See `docs/VERIFICATION.md`.
 
 ## Phase 8: Restore (0.8.0)
 Goal: one Restore button, on a target or a History row, that copies all items back to where they came from (the latest backup). Analysis: [restore](superpowers/specs/2026-12-07-restore-analysis.md).

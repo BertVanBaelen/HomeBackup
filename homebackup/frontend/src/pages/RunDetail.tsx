@@ -10,7 +10,7 @@ import { HoldConfirm } from '@/components/hb/HoldConfirm'
 import { Segmented } from '@/components/hb/Segmented'
 import { FG, StatusPill } from '@/components/hb/Status'
 import i18n from '@/i18n'
-import { bytes, clock, duration, number } from '@/lib/format'
+import { archivePct, bytes, clock, duration, isArchive, number } from '@/lib/format'
 import { msg } from '@/lib/messages'
 import { cn } from '@/lib/utils'
 
@@ -53,11 +53,17 @@ export function RunDetail() {
   const live = status.running.find((p) => p.run_id === run.id)
   const running = run.status === 'running'
 
+  const archive = isArchive(run)
+  const pct = archivePct(run)
   const tiles = [
-    { label: t('run.result'), value: t(`result.${run.status}`), sub: run.exit_code != null ? t('run.exit_code', { code: run.exit_code }) : '', color: FG[run.status] },
+    { label: t('run.result'), value: t(`result.${run.status}`), color: FG[run.status],
+      sub: run.exit_code != null ? t(run.steps.some((s) => s.role === 'archive') ? 'run.exit_code_tar' : 'run.exit_code', { code: run.exit_code }) : '' },
     { label: t('run.duration'), value: running ? t('history.so_far', { d: duration(secs) }) : duration(secs),
       sub: running ? t('run.since', { time: clock(started, tz) }) : t('run.from_to', { from: clock(started, tz), to: clock(end, tz) }) },
-    { label: t('run.copied'), value: run.files != null ? t('run.files', { count: run.files, n: number(run.files) }) : '—', sub: run.bytes != null ? bytes(run.bytes) : '' },
+    archive && run.bytes != null
+      ? { label: t('run.archive'), value: bytes(run.bytes), sub: pct != null ? t('run.ratio', { pct }) : '' }
+      : { label: t('run.copied'), value: run.files != null ? t('run.files', { count: run.files, n: number(run.files) }) : '—',
+          sub: run.files != null && run.bytes != null ? bytes(run.bytes) : '' },
     { label: t('run.deleted'), value: run.deleted != null ? t('run.files', { count: run.deleted, n: number(run.deleted) }) : '—',
       sub: item ? t(item.delete ? 'run.mirror_on' : 'run.mirror_off') : '' },
   ]
@@ -155,7 +161,7 @@ function exitPill(s: StepResult, run: Run): [string, string] {
   if (s.skipped) return ['run.skipped', 'bg-panel2 text-faint']
   if (s.exit_code == null) return [run.status === 'running' ? 'run.waiting' : 'run.not_run', 'bg-panel2 text-faint']
   if (s.exit_code === 0) return ['run.exit', 'bg-ok-bg text-ok']
-  if (s.exit_code === 23 || s.exit_code === 24) return ['run.exit_warning', 'bg-warn-bg text-warn']
+  if (s.exit_code === 23 || s.exit_code === 24 || (s.role === 'archive' && s.exit_code === 1)) return ['run.exit_warning', 'bg-warn-bg text-warn']
   return ['run.exit', 'bg-fail-bg text-fail']
 }
 

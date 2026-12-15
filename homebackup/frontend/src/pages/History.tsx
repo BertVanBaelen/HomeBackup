@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/hb/EmptyState'
 import { Segmented } from '@/components/hb/Segmented'
 import { Select } from '@/components/hb/Select'
 import { StatusPill } from '@/components/hb/Status'
-import { bytes, dayLabel, duration, number } from '@/lib/format'
+import { archivePct, bytes, dayLabel, duration, isArchive, number } from '@/lib/format'
 import { msg } from '@/lib/messages'
 
 const PAGE = 12
@@ -96,9 +96,11 @@ function RunRow({ r, name, status }: { r: RunSummary; name: string; status: Stat
   const live = status.running.find((p) => p.run_id === r.id)
   const secs = ((r.ended ? +new Date(r.ended) : +now) - +started) / 1000
   const dur = live ? t('history.so_far', { d: duration(secs) }) : duration(secs)
+  const pct = archivePct(r)
   const copied = live ? `${bytes(live.bytes_done)} / ${bytes(live.bytes_total)}`
-    : r.bytes == null ? t('history.nothing')
-    : t('history.files_size', { files: number(r.files ?? 0), size: bytes(r.bytes) })
+    : isArchive(r) ? t(pct == null ? 'history.archive' : 'history.archive_ratio', { size: bytes(r.bytes!), pct })
+    : r.bytes == null || r.files == null ? t('history.nothing')
+    : t('history.files_size', { files: number(r.files), size: bytes(r.bytes) })
   const detail = live ? `${Math.floor(live.percent)}%` : msg(r.message) || '—'
   const when = dayLabel(started, now, status.time_zone)
   const trigger = t(`trigger.${r.trigger}`)
