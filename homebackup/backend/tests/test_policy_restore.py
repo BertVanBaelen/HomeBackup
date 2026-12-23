@@ -13,7 +13,8 @@ STAGING = "/data/tmp/r1/it1"
 
 PLAIN = ["-r", "-t", "-l", "--safe-links"]
 OWNERS = ["-p", "-o", "-g", "--numeric-ids", "--chmod=ug-s"]
-FLAG_SETS = [PLAIN, PLAIN + OWNERS, PLAIN + OWNERS + ["-H"], PLAIN + ["--modify-window=2"], PLAIN + ["--modify-window=9999"]]
+FLAG_SETS = [PLAIN, PLAIN + OWNERS, PLAIN + OWNERS + ["-H"], PLAIN + ["--modify-window=2"], PLAIN + ["--modify-window=9999"],
+             PLAIN + ["--modify-window=-1"]]
 EXCLUDE = ["--exclude=/it1.tar.zst*"]
 OPERANDS = [SRC + "/", DEST + "/"]
 
@@ -49,7 +50,8 @@ def test_rsync_accepted(make, flags, ex):
 @pytest.mark.parametrize("token", [
     "--delete", "--delete-after", "--del", "--remove-source-files", "--inplace", "-e", "--rsh=x", "--mkpath", "--force",
     "-K", "-L", "-a", "-rt", "-D", "--copy-links", "--files-from=x", "--log-file=x", "--temp-dir=/x", "--rsync-path=x",
-    "--modify-window=x", "--modify-window=12345", "--exclude=*.db", "--backup-dir=/config",
+    "--modify-window=x", "--modify-window=12345", "--modify-window=-2", "--modify-window=-11",
+    "--exclude=*.db", "--backup-dir=/config",
 ])
 def test_rsync_refused_option(make, token):
     argv = make()

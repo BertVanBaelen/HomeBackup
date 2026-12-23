@@ -228,14 +228,14 @@ def read_compare(raw: Path, dest: str) -> Compare | None:
                     if to.startswith(b"/") or b".." in to.split(b"/"):
                         blocked = blocked or path.decode("utf-8", "replace")
                 if m[2] == b"d":
-                    if old is None or not stat.S_ISDIR(old.st_mode):
-                        fresh.add(name)
-                    continue
-                if m[1] == b">":
+                    if old and stat.S_ISDIR(old.st_mode):
+                        continue
+                    fresh.add(name)
+                elif m[1] == b">":
                     files += 1
                     size += int(m[3])
                 if old is None:
-                    create += 1
+                    create += m[2] != b"d"  # a new folder is not counted, a file that makes way for one is replaced
                 else:
                     replace += 1
                     old_size += old.st_size if stat.S_ISREG(old.st_mode) else 0
@@ -267,12 +267,19 @@ def _measure(path: str) -> tuple[int, int]:
     return here.stat().st_dev, shutil.disk_usage(here).free
 
 
-def spaces(store, dest: str, undo: str, staging: str | None, need: int, old_bytes: int) -> list[RestoreSpace]:
-    at = {p: _measure(p) for p in (dest, undo, staging) if p}
-    # on the destination's own file system a replaced file moves: it takes no extra room
-    needs = [("destination", dest, need), ("undo", undo, 0 if at[undo][0] == at[dest][0] else old_bytes),
-             ("staging", staging, need)]
-    return [RestoreSpace(folder=folder, path=p, fs=at[p][0], need=n, free=at[p][1]) for folder, p, n in needs if p]
+def spaces(store, dest: str, undo: str, staging: str | None, need: int, old_bytes: int,
+           create: int) -> list[RestoreSpace]:
+    """`need` bytes in `create` new files (for an archive: all its files) go to the destination and through staging."""
+    need += create * 4096  # each new file rounds up to whole blocks
+    # the undo folder needs its room on the destination's partition too: /share and /config are separate mounts of one
+    # partition on HA OS, so rsync copies the old file there instead of moving it
+    needs = [("destination", dest, need), ("undo", undo, old_bytes), ("staging", staging, need)]
+    out = []
+    for folder, path, wanted in needs:
+        if path:
+            fs, free = _measure(path)
+            out.append(RestoreSpace(folder=folder, path=path, fs=fs, need=wanted, free=free))
+    return out
 
 
 def space_error(rows: list[RestoreSpace]) -> Message | None:

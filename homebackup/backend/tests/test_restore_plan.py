@@ -263,7 +263,8 @@ OWNERS = ["-p", "-o", "-g", "--numeric-ids", "--chmod=ug-s"]
 
 @pytest.mark.parametrize("own, mirror", [
     ("-a", OWNERS), ("-rt --no-perms --no-owner --no-group --modify-window=2", ["--modify-window=2"]),
-    ("-a --no-owner", []), ("-rltpgo", []), ("-Ha", OWNERS), ("--archive", OWNERS), ("-r --acls", [])])
+    ("-a --no-owner", []), ("-rltpgo", []), ("-Ha", OWNERS), ("--archive", OWNERS),
+    ("-rt --modify-window=-1", ["--modify-window=-1"]), ("-r --acls", [])])
 def test_flags(own, mirror):
     t = Target(name="t", kind="drive", rsync_flags=own, min_free_bytes=0)
     assert flags(t, False) == [*BASE, *mirror]
@@ -352,9 +353,9 @@ def test_a_hand_edited_target_path_is_tidied(s, folder, below):
 
 def test_a_policy_refusal_gives_no_steps(s):
     add(s)
-    target = s.targets["tg2"].model_copy(update={"rsync_flags": "-a --modify-window=-1"})
+    target = s.targets["tg2"].model_copy(update={"rsync_flags": "-a --modify-window=12345"})
     p = restore_plan(s, target, [s.items["d"]], "r1", True)
-    assert p.steps == [] and p.error.code == "argv_not_allowed" and p.error.params["option"] == "--modify-window=-1"
+    assert p.steps == [] and p.error.code == "argv_not_allowed" and p.error.params["option"] == "--modify-window=12345"
 
 
 # --- the dry run's output --------------------------------------------------------------------------------------------
@@ -382,6 +383,12 @@ def test_compare_counts_new_and_replaced(compare):
                    b".f...p..... 5 b") == Compare(create=4, replace=3, bytes=13, old_bytes=9, blocked=None)
 
 
+def test_a_file_that_becomes_a_folder_is_replaced(compare):
+    (compare.dest / "f").write_text("old")
+    (compare.dest / "kept").mkdir()
+    assert compare(b"cd+++++++++ 4096 f/", b">f+++++++++ 5 f/x", b"cd..t...... 4096 kept/") == Compare(1, 1, 5, 3, None)
+
+
 def test_compare_with_a_missing_destination(compare):
     compare.dest.rmdir()
     assert compare(b"cd+++++++++ 4096 ./", b">f+++++++++ 5 a") == Compare(1, 0, 5, 0, None)
@@ -404,7 +411,7 @@ def test_a_link_that_would_be_lost_blocks(compare, target, blocked, line):
     (compare.dest / "rel").symlink_to(target)
     got = compare(line)
     assert got.blocked == (f"{compare.dest.as_posix()}/rel" if blocked else None)
-    assert got.old_bytes == 0 and got.replace == (0 if line.startswith(b"cd") else 1)
+    assert got.old_bytes == 0 and got.replace == 1
 
 
 @posix
@@ -420,7 +427,7 @@ def test_files_below_a_replaced_link_are_new(compare):
     (compare.dest / "other" / "deep" / "l").symlink_to("/etc")
     (compare.dest / "sub").symlink_to("other")
     assert compare(b"cd+++++++++ 1 sub/", b">f+++++++++ 5 sub/x", b"cd+++++++++ 1 sub/deep/",
-                   b">f+++++++++ 5 sub/deep/l") == Compare(2, 0, 10, 0, None)
+                   b">f+++++++++ 5 sub/deep/l") == Compare(2, 1, 10, 0, None)
 
 
 def test_compare_is_unknown_without_a_matching_total(compare, tmp_path):
@@ -460,18 +467,19 @@ def test_read_list(tmp_path):
 
 # --- space -----------------------------------------------------------------------------------------------------------
 def test_spaces(s, monkeypatch):
-    # "two" is on another file system
     monkeypatch.setattr(restore, "_measure", lambda p: (2, 70) if "two" in p else (1, 50))
-    got = spaces(s, "/one/d", "/two/u", "/two/s", 10, 4)
+    got = spaces(s, "/one/d", "/two/u", "/two/s", 10, 4, 0)
     assert [(r.folder, r.path, r.fs, r.need, r.free) for r in got] == [
         ("destination", "/one/d", 1, 10, 50), ("undo", "/two/u", 2, 4, 70), ("staging", "/two/s", 2, 10, 70)]
-    assert [(r.folder, r.need) for r in spaces(s, "/one/d", "/one/u", None, 10, 4)] == [("destination", 10), ("undo", 0)]
+    assert [(r.folder, r.need) for r in spaces(s, "/one/d", "/one/u", None, 10, 4, 0)] == [("destination", 10), ("undo", 4)]
+    # every new file rounds up to whole blocks
+    assert [r.need for r in spaces(s, "/one/d", "/one/u", "/two/s", 10, 4, 3)] == [10 + 3 * 4096, 4, 10 + 3 * 4096]
 
 
 def test_a_missing_folder_is_measured_at_its_nearest_parent(s, tmp_path, monkeypatch):
     asked = []
     monkeypatch.setattr(restore.shutil, "disk_usage", lambda p: asked.append(Path(p)) or SimpleNamespace(free=7))
-    [row, _] = spaces(s, (tmp_path / "no" / "such").as_posix(), tmp_path.as_posix(), None, 1, 0)
+    [row, _] = spaces(s, (tmp_path / "no" / "such").as_posix(), tmp_path.as_posix(), None, 1, 0, 0)
     assert asked == [tmp_path, tmp_path] and (row.free, row.fs) == (7, os.stat(tmp_path).st_dev)
 
 

@@ -30,7 +30,7 @@ RESTORE_FLAGS = {"-r", "-t", "-l", "-p", "-o", "-g", "-H", "--safe-links", "--nu
                  "--out-format=%i %l %n", "--stats", "--info=progress2", "--outbuf=L", "--backup"}
 RESTORE_ALWAYS = {"-r", "-t", "-l", "--safe-links"}
 RESTORE_OWNERS = {"-p", "-o", "-g", "--numeric-ids", "--chmod"}  # all or none: -p without --chmod=ug-s keeps setuid
-RESTORE_PATTERNS = re.compile(r"--modify-window=[0-9]{1,4}|--exclude=/[A-Za-z0-9_-]{1,64}\.tar\.zst\*")
+RESTORE_PATTERNS = re.compile(r"--modify-window=(?:-1|[0-9]{1,4})|--exclude=/[A-Za-z0-9_-]{1,64}\.tar\.zst\*")
 
 
 def under(path: str, root: str) -> bool:
