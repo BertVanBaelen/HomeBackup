@@ -2,9 +2,11 @@
 
 Guard rails against honest mistakes (including an AI's): rsync options are default-deny, rsync sources stay inside the
 item's source, the source stays inside the folders HA maps read-only, and types may only run rsync and find.
+A restore writes the other way round, so it has its own, narrower rules (restore_error, restore_tar_error).
 """
 
 import posixpath
+import re
 
 from .models import Message
 
@@ -23,6 +25,9 @@ RSYNC_FLAGS = {
 RSYNC_NEGATABLE = {"archive", "recursive", "times", "links", "perms", "owner", "group", "hard-links", "acls", "xattrs",
                    "whole-file", "one-file-system", "checksum", "compress", "relative", "motd"}
 RSYNC_VALUED = {"exclude", "include", "filter", "modify-window", "info", "outbuf", "bwlimit"}
+RESTORE_FLAGS = {"-r", "-t", "-l", "-p", "-o", "-g", "-H", "--safe-links", "--numeric-ids", "--chmod=ug-s", "--dry-run",
+                 "--out-format=%i %l %n", "--stats", "--info=progress2", "--outbuf=L", "--backup"}
+RESTORE_PATTERNS = re.compile(r"--modify-window=[0-9]+|--exclude=/[A-Za-z0-9_-]{1,64}\.tar\.zst\*")
 
 
 def under(path: str, root: str) -> bool:
@@ -156,3 +161,38 @@ def tar_error(argv: list[str], source: str, mount: str) -> Message | None:
     if dirs:
         return shape("directory")
     return shape("operands") if operands else None
+
+
+def restore_error(argv: list[str], source: str, dest: str, undo: str) -> Message | None:
+    """The rsync of a restore, default-deny with exact tokens: from `source/` to `dest/` only, and either a dry run or a
+    copy that keeps every replaced file in `undo`."""
+    if argv[:1] != ["rsync"]:
+        return Message(code="program_not_allowed", params={"program": argv[0] if argv else ""})
+    seen: set[str] = set()
+    operands: list[str] = []
+    for tok in argv[1:]:
+        if not tok.startswith("-"):
+            operands.append(tok)
+        elif tok in RESTORE_FLAGS or tok == f"--backup-dir={undo}" or RESTORE_PATTERNS.fullmatch(tok):
+            seen.add(tok.partition("=")[0])
+        else:
+            return Message(code="argv_not_allowed", params={"program": "rsync", "option": tok, "hint": ""})
+
+    def shape(reason: str) -> Message:
+        return Message(code="restore_shape", params={"reason": reason})
+
+    if "--safe-links" not in seen:
+        return shape("safe-links")
+    if ("--dry-run" in seen) == ("--backup" in seen):
+        return shape("mode")
+    if ("--backup" in seen) != ("--backup-dir" in seen):
+        return shape("backup-dir")
+    return None if operands == [f"{source}/", f"{dest}/"] else shape("operands")
+
+
+def restore_tar_error(argv: list[str], archive: str, staging: str) -> Message | None:
+    """The two tar reads of a restore and nothing else: list the archive, or extract it into the staging folder."""
+    read = ["tar", "--force-local", "--zstd"]
+    allowed = ([*read, "-t", "-v", "--numeric-owner", "-f", archive],
+               [*read, "-x", "--numeric-owner", "-f", archive, "-C", staging])
+    return None if argv in allowed else Message(code="restore_shape", params={"reason": "tar"})

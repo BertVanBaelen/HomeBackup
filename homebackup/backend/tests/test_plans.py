@@ -1,9 +1,10 @@
 from pathlib import Path
 
+import pytest
 from helpers import load_approved
 
 from homebackup.models import Item, Target
-from homebackup.plans import BUILTIN_TYPES, build_plan, load_types
+from homebackup.plans import BUILTIN_TYPES, _core_before, build_plan, load_types
 
 TYPES = load_types([(BUILTIN_TYPES, True)])
 DRIVE = Target(id="tg1", name="usb-stick", kind="drive", filesystem="exfat", find_by="uuid", ident="3E4F-91AB",
@@ -75,8 +76,39 @@ def test_broken_type_is_listed_with_its_error(tmp_path):
 
 def test_target_path_cannot_escape_the_target():
     import pydantic
-    import pytest
     with pytest.raises(pydantic.ValidationError):
         ITEM.model_validate({**ITEM.model_dump(), "target_path": "../../data"})
     sneaky = ITEM.model_copy(update={"target_path": "a/../../../data"})  # bypasses validation, as a type could
     assert plan(sneaky).error.code == "destination_outside_target"
+
+
+NFS = Target(id="tg4", name="nas-nfs", kind="share", protocol="nfs", host="nas.local", share="/export/backup",
+             rsync_flags="-rt", min_free_bytes=0)
+USER_OPTIONS = {"mount_options": "rw,uid=1000"}
+
+
+@pytest.mark.parametrize("target, rw, ro", [
+    (DRIVE.model_copy(update=USER_OPTIONS), "rw,noatime,rw,uid=1000",
+     "rw,uid=1000,ro,noatime,nosymfollow,nodev,nosuid,noexec"),
+    (SMB.model_copy(update=USER_OPTIONS), "credentials=/data/secrets/tg.cred,rw,rw,uid=1000",
+     "credentials=/data/secrets/tg.cred,rw,uid=1000,ro,nodev,nosuid,noexec"),
+    (NFS, "rw", "ro,nodev,nosuid,noexec"),
+])
+def test_core_mount_read_only(target, rw, ro):
+    def mount(**kw):  # the mount step is the last of the steps before the copy
+        step = _core_before(target, "/mnt/hb/x", "/data/secrets/tg.cred", **kw)[-1]
+        return step["argv"][step["argv"].index("-o") + 1], step["why"]["code"]
+
+    assert mount() == (rw, "why_mount" if target.kind == "drive" else "why_mount_share")
+    assert mount(read_only=True) == (ro, "why_mount_ro")
+
+
+@pytest.mark.parametrize("argv, code", [
+    (["rsync", "-a", "/homeassistant/", "/share/x/"], "destination_outside_target"),
+    (["rsync", "-a", "/mnt/hb/tg1/docs/", "/mnt/hb/tg1/homeassistant/"], "rsync_target_as_source"),
+])
+def test_backup_policy_still_refuses_restore_shaped_copies(tmp_path, argv, code):
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "type.json").write_text('{"id": "bad", "name": "Bad"}')
+    (tmp_path / "bad" / "plan.py").write_text(f"def steps(item, ctx):\n    return [{{'title': 'x', 'argv': {argv}}}]\n")
+    assert plan(ITEM.model_copy(update={"type": "bad"}), types=load_approved(tmp_path)).error.code == code
