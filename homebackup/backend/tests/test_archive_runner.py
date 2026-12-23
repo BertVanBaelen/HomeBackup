@@ -246,7 +246,7 @@ def close_fails(monkeypatch, err):
     monkeypatch.setattr(os, "close", close)
 
 
-@pytest.mark.parametrize("err, code", [(errno.ENOSPC, "archive_no_space"), (errno.EIO, "archive_failed")])
+@pytest.mark.parametrize("err, code", [(errno.ENOSPC, "archive_no_space"), (errno.EIO, "archive_write_failed")])
 def test_a_close_error_on_the_partial_still_cleans_up(store, monkeypatch, err, code):
     old = previous(store)
     close_fails(monkeypatch, err)
@@ -456,3 +456,42 @@ def test_a_failed_rename_keeps_the_previous_archive(store, monkeypatch):
     assert r.status == "failure"
     assert r.message == Message(code="archive_replace_failed", params={"reason": os.strerror(errno.EIO)})
     assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+
+
+def test_the_sync_warning_is_the_run_message_even_when_tar_says_exit_1(store, monkeypatch):
+    previous(store)
+    store.exec.on_call = lambda argv: 1 if argv[0] == "tar" and "-c" in argv else None
+    dir_fsync_fails(monkeypatch, errno.EIO)
+    r = run(store)
+    assert r.status == "warning" and r.message == Message(code="archive_not_synced", params={"reason": os.strerror(errno.EIO)})
+    assert r.exit_code == 1  # the changed files are still in the run's tar exit code and log
+
+
+def test_a_read_only_target_fails_clearly_and_shows_the_step_as_failed(store, monkeypatch):
+    old = previous(store)
+    real = os.open
+
+    def refuse(path, flags, *a, **kw):
+        if flags & os.O_CREAT and ".partial-" in str(path):
+            raise OSError(errno.EROFS, os.strerror(errno.EROFS))
+        return real(path, flags, *a, **kw)
+
+    monkeypatch.setattr(os, "open", refuse)
+    r = run(store)
+    assert r.status == "failure"
+    assert r.message == Message(code="archive_write_failed", params={"reason": os.strerror(errno.EROFS)})
+    assert next(s for s in r.steps if s.role == "archive").exit_code == 1  # failed, not "not run"
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
+    assert "tar" not in [c[0] for c in store.exec.calls] and store.exec.calls[-1][0] == "umount"
+
+
+def test_the_stale_mount_check_runs_off_the_event_loop(store, monkeypatch):
+    seen, real = [], os.path.ismount
+
+    def ismount(path):
+        seen.append(threading.get_ident())
+        return real(path)
+
+    monkeypatch.setattr(os.path, "ismount", ismount)
+    assert run(store).status == "success"
+    assert seen and threading.get_ident() not in seen

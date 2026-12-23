@@ -165,6 +165,7 @@
     "archive_inexact": "Exit {{exit_code}}: files changed while they were read, so the archive is not an exact copy.",
     "archive_inexact_short": "Exit {{exit_code}} · files changed",
     "archive_failed": "tar failed with exit code {{exit_code}}. The previous archive is untouched.",
+    "archive_write_failed": "Writing to the target failed: {{reason}}. The previous archive is untouched.",
     "archive_no_space": "The target ran out of space while writing the archive. The previous archive is untouched.",
     "archive_too_large": "The archive is too large for the target's filesystem. The previous archive is untouched.",
     "archive_verify_failed": "The new archive did not pass the read-back (exit {{exit_code}}), so it was thrown away. The previous archive is untouched.",

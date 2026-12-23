@@ -14,6 +14,15 @@ class ArchiveError(Exception):
         self.code, self.params = code, params
 
 
+def reason(e: OSError) -> str:
+    return e.strerror or errno.errorcode.get(e.errno, str(e))
+
+
+def _write_error(e: OSError) -> ArchiveError:
+    """The target refused a write (read-only, no permission, I/O error): a message the user can act on."""
+    return ArchiveError("archive_write_failed", {"reason": reason(e)})
+
+
 def open_folder(mount: str, rel: str, create: bool) -> int:
     """Directory fd for `<mount>/<rel>`, opened one component at a time without following links."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -27,6 +36,8 @@ def open_folder(mount: str, rel: str, create: bool) -> int:
                     os.mkdir(part, 0o755, dir_fd=fd)  # never follows: an existing link or file is EEXIST
                 except FileExistsError:
                     pass  # the open below checks what is there
+                except OSError as e:
+                    raise _write_error(e) from e
             try:
                 nxt = os.open(part, flags, dir_fd=fd)
             except OSError as e:
@@ -47,7 +58,7 @@ def create_partial(dfd: int, name: str) -> int:
     except OSError as e:
         if isinstance(e, FileExistsError) or e.errno == errno.ELOOP:
             raise ArchiveError("archive_partial_exists", {"name": name}) from e
-        raise
+        raise _write_error(e) from e
 
 
 def replace(dfd: int, partial: str, final: str) -> None:
