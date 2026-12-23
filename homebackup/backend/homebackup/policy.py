@@ -5,6 +5,7 @@ item's source, the source stays inside the folders HA maps read-only, and types 
 A restore writes the other way round, so it has its own, narrower rules (restore_error, restore_tar_error).
 """
 
+import os
 import posixpath
 import re
 
@@ -27,7 +28,9 @@ RSYNC_NEGATABLE = {"archive", "recursive", "times", "links", "perms", "owner", "
 RSYNC_VALUED = {"exclude", "include", "filter", "modify-window", "info", "outbuf", "bwlimit"}
 RESTORE_FLAGS = {"-r", "-t", "-l", "-p", "-o", "-g", "-H", "--safe-links", "--numeric-ids", "--chmod=ug-s", "--dry-run",
                  "--out-format=%i %l %n", "--stats", "--info=progress2", "--outbuf=L", "--backup"}
-RESTORE_PATTERNS = re.compile(r"--modify-window=[0-9]+|--exclude=/[A-Za-z0-9_-]{1,64}\.tar\.zst\*")
+RESTORE_ALWAYS = {"-r", "-t", "-l", "--safe-links"}
+RESTORE_OWNERS = {"-p", "-o", "-g", "--numeric-ids", "--chmod"}  # all or none: -p without --chmod=ug-s keeps setuid
+RESTORE_PATTERNS = re.compile(r"--modify-window=[0-9]{1,4}|--exclude=/[A-Za-z0-9_-]{1,64}\.tar\.zst\*")
 
 
 def under(path: str, root: str) -> bool:
@@ -163,6 +166,13 @@ def tar_error(argv: list[str], source: str, mount: str) -> Message | None:
     return shape("operands") if operands else None
 
 
+def _path_ok(path: str) -> bool:
+    """Absolute, tidy, not the root and not `//x`: a caller's mistake must never become `/` or another machine."""
+    if os.name == "nt" and re.match(r"[A-Za-z]:/", path):  # the Windows demo and tests; Linux rsync reads "C:" as a host
+        path = path[2:]
+    return path.startswith("/") and path != "/" and not path.startswith("//") and posixpath.normpath(path) == path
+
+
 def restore_error(argv: list[str], source: str, dest: str, undo: str) -> Message | None:
     """The rsync of a restore, default-deny with exact tokens: from `source/` to `dest/` only, and either a dry run or a
     copy that keeps every replaced file in `undo`."""
@@ -181,8 +191,12 @@ def restore_error(argv: list[str], source: str, dest: str, undo: str) -> Message
     def shape(reason: str) -> Message:
         return Message(code="restore_shape", params={"reason": reason})
 
-    if "--safe-links" not in seen:
-        return shape("safe-links")
+    if not all(map(_path_ok, (source, dest, undo))):
+        return shape("path")
+    if not RESTORE_ALWAYS <= seen:
+        return shape("flags")
+    if seen & RESTORE_OWNERS and not RESTORE_OWNERS <= seen:
+        return shape("owners")
     if ("--dry-run" in seen) == ("--backup" in seen):
         return shape("mode")
     if ("--backup" in seen) != ("--backup-dir" in seen):
@@ -192,6 +206,8 @@ def restore_error(argv: list[str], source: str, dest: str, undo: str) -> Message
 
 def restore_tar_error(argv: list[str], archive: str, staging: str) -> Message | None:
     """The two tar reads of a restore and nothing else: list the archive, or extract it into the staging folder."""
+    if not (_path_ok(archive) and _path_ok(staging)):
+        return Message(code="restore_shape", params={"reason": "path"})
     read = ["tar", "--force-local", "--zstd"]
     allowed = ([*read, "-t", "-v", "--numeric-owner", "-f", archive],
                [*read, "-x", "--numeric-owner", "-f", archive, "-C", staging])

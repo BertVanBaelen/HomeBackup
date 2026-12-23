@@ -1,5 +1,8 @@
+from types import SimpleNamespace
+
 import pytest
 
+from homebackup import policy
 from homebackup.policy import restore_error, restore_tar_error
 
 SRC = "/mnt/hb/tg1/docs"
@@ -10,7 +13,7 @@ STAGING = "/data/tmp/r1/it1"
 
 PLAIN = ["-r", "-t", "-l", "--safe-links"]
 OWNERS = ["-p", "-o", "-g", "--numeric-ids", "--chmod=ug-s"]
-FLAG_SETS = [PLAIN, PLAIN + OWNERS, PLAIN + OWNERS + ["-H"], PLAIN + ["--modify-window=2"]]
+FLAG_SETS = [PLAIN, PLAIN + OWNERS, PLAIN + OWNERS + ["-H"], PLAIN + ["--modify-window=2"], PLAIN + ["--modify-window=9999"]]
 EXCLUDE = ["--exclude=/it1.tar.zst*"]
 OPERANDS = [SRC + "/", DEST + "/"]
 
@@ -46,7 +49,7 @@ def test_rsync_accepted(make, flags, ex):
 @pytest.mark.parametrize("token", [
     "--delete", "--delete-after", "--del", "--remove-source-files", "--inplace", "-e", "--rsh=x", "--mkpath", "--force",
     "-K", "-L", "-a", "-rt", "-D", "--copy-links", "--files-from=x", "--log-file=x", "--temp-dir=/x", "--rsync-path=x",
-    "--modify-window=x", "--exclude=*.db", "--backup-dir=/config",
+    "--modify-window=x", "--modify-window=12345", "--exclude=*.db", "--backup-dir=/config",
 ])
 def test_rsync_refused_option(make, token):
     argv = make()
@@ -83,8 +86,6 @@ def test_rsync_refused_operands(make, operands):
     (_without(copy(), "--backup-dir=" + UNDO), "backup-dir"),
     (_without(copy(), "--backup"), "mode"),
     (compare()[:1] + ["--backup-dir=" + UNDO] + compare()[1:], "backup-dir"),
-    (_without(compare(), "--safe-links"), "safe-links"),
-    (_without(copy(), "--safe-links"), "safe-links"),
 ])
 def test_rsync_refused_shape(argv, reason):
     err = check(argv)
@@ -124,3 +125,69 @@ def test_tar_refused(argv):
     err = restore_tar_error(argv, ARCHIVE, STAGING)
     assert err is not None
     assert (err.code, err.params) == ("restore_shape", {"reason": "tar"})
+
+
+@pytest.mark.parametrize("make", [compare, copy])
+@pytest.mark.parametrize("flag", PLAIN)
+def test_rsync_required_flag_is_missing(make, flag):
+    err = check(make(_without(PLAIN, flag)))
+    assert err is not None
+    assert (err.code, err.params) == ("restore_shape", {"reason": "flags"})
+
+
+@pytest.mark.parametrize("make", [compare, copy])
+@pytest.mark.parametrize("flags", [
+    *[_without(OWNERS, flag) for flag in OWNERS],  # all but one: without --chmod=ug-s a setuid bit would come back
+    *[[flag] for flag in OWNERS],
+])
+def test_rsync_owner_flags_are_all_or_none(make, flags):
+    err = check(make(PLAIN + flags))
+    assert err is not None
+    assert (err.code, err.params) == ("restore_shape", {"reason": "owners"})
+
+
+@pytest.fixture(params=["posix", "nt"])
+def system(request, monkeypatch) -> str:
+    """The path rule as on Linux and as on the Windows demo, whichever of the two runs the test."""
+    monkeypatch.setattr(policy, "os", SimpleNamespace(name=request.param))
+    return request.param
+
+
+def with_path(name: str, value: str):
+    """The verdict on argv that would be accepted if `value` were a good path for `name`."""
+    if name in ("archive", "staging"):
+        paths = {"archive": ARCHIVE, "staging": STAGING, name: value}
+        argv = [*EXTRACT[:6], paths["archive"], "-C", paths["staging"]]
+        return restore_tar_error(argv, **paths)
+    paths = {"source": SRC, "dest": DEST, "undo": UNDO, name: value}
+    argv = [*_without(copy(), "--backup-dir=" + UNDO, *OPERANDS), "--backup-dir=" + paths["undo"],
+            paths["source"] + "/", paths["dest"] + "/"]
+    return restore_error(argv, **paths)
+
+
+PATH_NAMES = ["source", "dest", "undo", "archive", "staging"]
+
+
+def _refused_for_path(err) -> bool:
+    return err is not None and (err.code, err.params) == ("restore_shape", {"reason": "path"})
+
+
+@pytest.mark.parametrize("name", PATH_NAMES)
+@pytest.mark.parametrize("value", [
+    "", "/", "//share/docs", "x", "share/docs", "host:/x", "h::m", "C:", "C:/", "C:x", "/share/docs/../../data",
+    "/share/docs/", "/share/./docs", "/share//docs",
+])
+def test_bad_path_is_refused(system, name, value):
+    assert _refused_for_path(with_path(name, value))
+
+
+@pytest.mark.parametrize("name", PATH_NAMES)
+@pytest.mark.parametrize("value", ["C:/x/y", "h:/x"])
+def test_drive_letter_is_a_path_on_windows_only(system, name, value):
+    err = with_path(name, value)
+    assert err is None if system == "nt" else _refused_for_path(err)  # on Linux rsync reads it as host:path
+
+
+@pytest.mark.parametrize("name", PATH_NAMES)
+def test_good_path_is_accepted(system, name):
+    assert with_path(name, "/share/a b/c:d") is None
