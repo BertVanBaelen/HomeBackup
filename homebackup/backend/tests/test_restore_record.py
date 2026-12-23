@@ -57,9 +57,9 @@ def test_prune_counts_backups_and_restores_apart(tmp_path):
     h = History(tmp_path / "h.db", tmp_path / "logs")
     h.save(record("good", days_ago=5))
     h.save(restore("older-restore", days_ago=4))
-    h.save(restore("restore", days_ago=3))
     h.save(record("failed", status="failure", days_ago=2))
     h.save(record("dry", trigger="dry_run", days_ago=1))
+    h.save(restore("restore"))  # newer than the failed backup: it must not take that run's "newest real" place
     assert h.prune(keep_runs=1, keep_days=90, now=NOW, live=["same"]) == ["older-restore"]
     assert h.newest("same", good=True).id == "good" and h.newest_restore("same").id == "restore"
 
