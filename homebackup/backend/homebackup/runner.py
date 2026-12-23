@@ -1,7 +1,6 @@
 """Executes plans: one run at a time from a FIFO queue, always unmounting, with live rsync progress."""
 
 import asyncio
-import errno
 import os
 import posixpath
 import re
@@ -189,8 +188,11 @@ class Runner:
                     continue
                 if st.role == "archive":
                     name = posixpath.basename(verify.argv[-1])
-                    st.exit_code = 1  # until tar has run: a target that refuses the file shows as failed, not as not run
-                    pfd = archive.create_partial(dfd, name)
+                    try:
+                        pfd = archive.create_partial(dfd, name)
+                    except ArchiveError:
+                        st.exit_code = -1  # tar never ran: failed, not "not run"; 1 would read as tar's "files changed" warning
+                        raise
                     partial = name  # ours from here on: every way out of the run removes it
                     code, lines = await self._step(run, st, argv, log, pfd, shown)
                     failure = self._tar_failure(code, lines)
@@ -221,9 +223,9 @@ class Runner:
                         run.exit_code = code
                     continue
                 if argv[0] == "mount":
-                    Path(argv[-1]).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point
-                    # a run before could not unmount it (still busy then); off the loop: a dead share can block the lstat
-                    if umount and await asyncio.to_thread(os.path.ismount, argv[-1]):
+                    # off the loop: a stale mount of a dead share can block both calls (mount needs an existing mount point)
+                    await asyncio.to_thread(Path(argv[-1]).mkdir, parents=True, exist_ok=True)
+                    if umount and await asyncio.to_thread(os.path.ismount, argv[-1]):  # an earlier run could not unmount it
                         log("WARN", "Target still mounted from an earlier run: unmounting")
                         await self._umount(run, umount.model_copy(), log)  # a copy: the plan's last step keeps its own result
                 raw = None
@@ -417,11 +419,8 @@ class Runner:
 
     @staticmethod
     def _flush_failure(e: OSError) -> Message:
-        if e.errno == errno.ENOSPC:
-            return Message(code="archive_no_space")
-        if e.errno == errno.EFBIG:
-            return Message(code="archive_too_large")
-        return Message(code="archive_write_failed", params={"reason": archive.reason(e)})
+        err = archive.write_error(e)
+        return Message(code=err.code, params=err.params)
 
     @staticmethod
     async def _off_loop(fn, *args):

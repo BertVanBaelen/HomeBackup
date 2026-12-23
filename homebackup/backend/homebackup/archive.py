@@ -18,8 +18,13 @@ def reason(e: OSError) -> str:
     return e.strerror or errno.errorcode.get(e.errno, str(e))
 
 
-def _write_error(e: OSError) -> ArchiveError:
-    """The target refused a write (read-only, no permission, I/O error): a message the user can act on."""
+def write_error(e: OSError) -> ArchiveError:
+    """The target refused a write: a full or too-small target gets its own message, anything else (read-only, no
+    permission, I/O error) says why."""
+    if e.errno in (errno.ENOSPC, errno.EDQUOT):
+        return ArchiveError("archive_no_space", {})
+    if e.errno == errno.EFBIG:
+        return ArchiveError("archive_too_large", {})
     return ArchiveError("archive_write_failed", {"reason": reason(e)})
 
 
@@ -37,7 +42,7 @@ def open_folder(mount: str, rel: str, create: bool) -> int:
                 except FileExistsError:
                     pass  # the open below checks what is there
                 except OSError as e:
-                    raise _write_error(e) from e
+                    raise write_error(e) from e
             try:
                 nxt = os.open(part, flags, dir_fd=fd)
             except OSError as e:
@@ -58,7 +63,7 @@ def create_partial(dfd: int, name: str) -> int:
     except OSError as e:
         if isinstance(e, FileExistsError) or e.errno == errno.ELOOP:
             raise ArchiveError("archive_partial_exists", {"name": name}) from e
-        raise _write_error(e) from e
+        raise write_error(e) from e
 
 
 def replace(dfd: int, partial: str, final: str) -> None:

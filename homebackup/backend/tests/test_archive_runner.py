@@ -3,6 +3,7 @@
 import asyncio
 import errno
 import os
+import pathlib
 import stat
 import threading
 import time
@@ -480,18 +481,69 @@ def test_a_read_only_target_fails_clearly_and_shows_the_step_as_failed(store, mo
     r = run(store)
     assert r.status == "failure"
     assert r.message == Message(code="archive_write_failed", params={"reason": os.strerror(errno.EROFS)})
-    assert next(s for s in r.steps if s.role == "archive").exit_code == 1  # failed, not "not run"
+    assert next(s for s in r.steps if s.role == "archive").exit_code == -1  # failed, not "not run"; 1 is tar's amber one
     assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == []
     assert "tar" not in [c[0] for c in store.exec.calls] and store.exec.calls[-1][0] == "umount"
 
 
 def test_the_stale_mount_check_runs_off_the_event_loop(store, monkeypatch):
-    seen, real = [], os.path.ismount
+    seen, real_ismount, real_mkdir = [], os.path.ismount, pathlib.Path.mkdir
 
     def ismount(path):
-        seen.append(threading.get_ident())
-        return real(path)
+        seen.append(("ismount", threading.get_ident()))
+        return real_ismount(path)
+
+    def mkdir(self, *a, **kw):
+        if self.name == "tg3":  # the target's mount point
+            seen.append(("mkdir", threading.get_ident()))
+        return real_mkdir(self, *a, **kw)
 
     monkeypatch.setattr(os.path, "ismount", ismount)
+    monkeypatch.setattr(pathlib.Path, "mkdir", mkdir)
     assert run(store).status == "success"
-    assert seen and threading.get_ident() not in seen
+    assert {name for name, _ in seen} == {"ismount", "mkdir"}
+    assert threading.get_ident() not in {thread for _, thread in seen}
+
+
+def test_a_flush_error_that_is_not_a_full_disk_says_why(store, monkeypatch):
+    old = previous(store)
+    real = os.fsync
+
+    def broken(fd):
+        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        real(fd)
+
+    monkeypatch.setattr(os, "fsync", broken)
+    r = run(store)
+    assert r.status == "failure"
+    assert r.message == Message(code="archive_write_failed", params={"reason": os.strerror(errno.EIO)})
+    assert old.read_bytes() == b"OLD-ARCHIVE" and partials(store) == [] and store.exec.calls[-1][0] == "umount"
+
+
+def test_a_folder_that_cannot_be_created_fails_clearly(store, monkeypatch):
+    real = os.mkdir
+
+    def refuse(path, *a, **kw):
+        if path == "homeassistant":
+            raise OSError(errno.EROFS, os.strerror(errno.EROFS))
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr(os, "mkdir", refuse)
+    r = run(store)
+    assert r.status == "failure"
+    assert r.message == Message(code="archive_write_failed", params={"reason": os.strerror(errno.EROFS)})
+    assert next(s for s in r.steps if s.role == "sweep").exit_code == 1 and store.exec.calls[-1][0] == "umount"
+
+
+def test_a_target_that_is_full_when_the_file_is_created_says_so(store, monkeypatch):
+    real = os.open
+
+    def full(path, flags, *a, **kw):
+        if flags & os.O_CREAT and ".partial-" in str(path):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        return real(path, flags, *a, **kw)
+
+    monkeypatch.setattr(os, "open", full)
+    r = run(store)
+    assert r.status == "failure" and r.message == Message(code="archive_no_space") and partials(store) == []

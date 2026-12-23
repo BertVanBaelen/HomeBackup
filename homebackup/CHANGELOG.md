@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (after 0.7.0)
+- **Compress: clearer failures.** A target that refuses to create the archive's temporary file or folder (read-only, no permission, an I/O error), or fails while the archive is flushed, now says "Writing to the target failed: <reason>. The previous archive is untouched." (new message `archive_write_failed`, with a Dutch text that has not had a native review) instead of "step failed, exit code -1" or "tar failed with exit code 0"; the write step then shows as failed (exit -1, since tar never ran), not as not run. A full target or an exhausted quota found when the file is created now gives the "target is full" message, as it already did when the file is flushed.
+- **Compress: the sync warning wins.** When tar reports changed files (exit 1) and the target folder also cannot be synced after the replace, the run's message is the sync warning (a power loss could lose the new archive); the changed files stay in the tar exit code and the run log.
+- **Compress: the checks of the target's mount point before mounting** (creating it, and looking for a leftover mount from an earlier run) no longer run on the thread that serves the UI. Other calls on the target's folder (creating the archive folder, removing leftovers, the rename) still do, so a dead share can still block the UI there.
+
 ## 0.7.0
 Not checked yet (rows in `docs/VERIFICATION.md`, release task 7.3 and spikes 1.1 and 1.2): a compressed item has not been run on a real Home Assistant (a USB exFAT drive, a USB ext4 drive, an SMB share); the add-on image has not been run on aarch64 or built by hand from the real base image `ghcr.io/home-assistant/base-python:3.12-alpine3.24` (that image cannot be pulled on the machine it was written on; the CI image job builds it for amd64 and checks GNU tar and zstd, and passed on this version in pull request 4, but CI builds no aarch64 image); the compression ratio of a real Home Assistant configuration folder with its database has not been measured; and the product owner has not formally confirmed the design defaults (decisions DA2, DA9, DA8: tar.zst only, built-in rsync items only, no deduplicating tool).
 
