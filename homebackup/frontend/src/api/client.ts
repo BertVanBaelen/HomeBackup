@@ -75,7 +75,8 @@ export const useItem = (id: string | undefined) =>
   useQuery({ queryKey: ['item', id], queryFn: () => call<Item>(`items/${id}`), enabled: !!id })
 export const usePlan = (id: string | undefined) =>
   useQuery({ queryKey: ['plan', id], queryFn: () => call<Plan>(`items/${id}/plan`), enabled: !!id })
-export const useTargets = () => useQuery({ queryKey: ['targets'], queryFn: () => call<TargetView[]>('targets') })
+export const useTargets = (enabled = true) =>
+  useQuery({ queryKey: ['targets'], queryFn: () => call<TargetView[]>('targets'), enabled })
 export const useDevices = () => useQuery({ queryKey: ['devices'], queryFn: () => call<Device[]>('devices') })
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => call<Settings>('settings') })
 export const useConfigStatus = () => useQuery({ queryKey: ['config'], queryFn: () => call<ConfigStatus>('config') })

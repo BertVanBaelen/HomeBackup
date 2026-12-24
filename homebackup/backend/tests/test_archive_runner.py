@@ -4,6 +4,7 @@ import asyncio
 import errno
 import os
 import pathlib
+import shutil
 import stat
 import threading
 import time
@@ -22,6 +23,7 @@ ID = "it5"  # ha-config, SMB target tg3, target_path "homeassistant"
 @pytest.fixture
 def store(tmp_path):
     s = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
+    shutil.rmtree(s.mount_root)  # these tests start from an empty target, not from the demo's folders
     s.cfg.config.items[4] = s.items[ID].model_copy(update={"compress": True})
     return s
 

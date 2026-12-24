@@ -227,7 +227,7 @@ def test_the_steps_of_a_restore_and_the_only_mount_is_read_only(s):
     assert kinds(s) == ["mount", "compare", "copy", "extract", "compare", "copy", "umount"]
     for argv in (a for a in [*s.exec_dry, *calls(s)] if a[0] == "mount"):
         assert "ro" in argv[argv.index("-o") + 1].split(",")
-    assert all(st.exit_code == 0 for st in r.steps) and (r.files, r.exit_code) == (2408, 0)
+    assert all(st.exit_code == 0 for st in r.steps) and (r.files, r.exit_code) == (2, 0)
     assert [st.output for st in r.steps if "--dry-run" in st.argv] == [["1 new, 0 replaced"]] * 2
 
 

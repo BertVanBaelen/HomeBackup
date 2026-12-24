@@ -38,3 +38,18 @@ test('every archive message and plan step text exists in en and nl', () => {
     expect(keys(nl1), k).toContain(k)
   }
 })
+
+test('every restore message, note and step text exists in en and nl', () => {
+  const codes = [
+    ...['by_hand', 'never_backed_up', 'item_changed', 'overlap', 'folder_missing', 'archive_missing', 'archive_unsafe',
+      'extract_failed', 'link_in_way', 'no_space', 'unreadable', 'write_failed', 'stale', 'needs_dry_run', 'waiting',
+      'items_failed', 'items_warning', 'shape', 'unfinished', 'note_ha', 'note_immich', 'note_recent', 'note_owners',
+      'note_creates', 'note_delete'].map((c) => `restore_${c}`),
+    'why_mount_ro',
+    ...['compare', 'list', 'extract', 'restore_copy'].flatMap((r) => [`step_${r}`, `why_${r}`]),
+  ].map((c) => `msg.${c}`)
+  for (const k of codes) {
+    expect(keys(en1), k).toContain(k)
+    expect(keys(nl1), k).toContain(k)
+  }
+})

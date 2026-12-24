@@ -4,13 +4,13 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import {
   ApiError, type LogLine, type RunDetail as Run, type StepResult,
-  useCancelRun, useItems, useRun, useStatus, useTypes,
+  useCancelRun, useItems, useRun, useStatus, useTargets, useTypes,
 } from '@/api/client'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
 import { Segmented } from '@/components/hb/Segmented'
 import { FG, StatusPill } from '@/components/hb/Status'
 import i18n from '@/i18n'
-import { archivePct, bytes, clock, duration, isArchive, number } from '@/lib/format'
+import { archivePct, bytes, clock, duration, isArchive, number, restoreCounts } from '@/lib/format'
 import { msg } from '@/lib/messages'
 import { cn } from '@/lib/utils'
 
@@ -32,6 +32,7 @@ export function RunDetail() {
   const status = useStatus().data
   const items = useItems().data ?? []
   const types = useTypes().data ?? []
+  const targets = useTargets(q.data?.run.kind === 'restore').data // only a restore is named after its target
 
   if (q.error instanceof ApiError && q.error.status === 404) {
     return (
@@ -45,7 +46,12 @@ export function RunDetail() {
 
   const { run, log } = q.data
   const tz = status.time_zone
+  const restore = run.kind === 'restore'
   const item = items.find((i) => i.id === run.item_id)
+  const title = restore
+    ? t('restore.run_title', { name: targets?.find((x) => x.id === run.item_id)?.name ?? run.item_id })
+    : item?.name ?? run.item_id
+  const trigger = restore ? t(run.trigger === 'dry_run' ? 'restore.kind_dry' : 'restore.kind') : t(`trigger.${run.trigger}`)
   const typeName = (id: string) => types.find((x) => x.id === id)?.name ?? id
   const started = new Date(run.started)
   const end = run.ended ? new Date(run.ended) : new Date(status.now)
@@ -64,8 +70,10 @@ export function RunDetail() {
       ? { label: t('run.archive'), value: bytes(run.bytes), sub: pct != null ? t('run.ratio', { pct }) : '' }
       : { label: t('run.copied'), value: run.files != null ? t('run.files', { count: run.files, n: number(run.files) }) : '—',
           sub: run.files != null && run.bytes != null ? bytes(run.bytes) : '' },
-    { label: t('run.deleted'), value: run.deleted != null ? t('run.files', { count: run.deleted, n: number(run.deleted) }) : '—',
-      sub: item ? t(item.delete ? 'run.mirror_on' : 'run.mirror_off') : '' },
+    ...(restore ? [] : [{ // a restore deletes nothing
+      label: t('run.deleted'), value: run.deleted != null ? t('run.files', { count: run.deleted, n: number(run.deleted) }) : '—',
+      sub: item ? t(item.delete ? 'run.mirror_on' : 'run.mirror_off') : '',
+    }]),
   ]
 
   return (
@@ -75,11 +83,11 @@ export function RunDetail() {
           <ArrowLeft aria-hidden className="size-[18px]" />{t('nav.history')}
         </Link>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="m-0 font-heading text-[26px] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{item?.name ?? run.item_id}</h1>
+          <h1 className="m-0 font-heading text-[26px] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{title}</h1>
           <StatusPill status={run.status} />
         </div>
         <span className="text-faint">
-          {fullDate(started, tz)} · {t(`trigger.${run.trigger}`)}{item && ` · ${typeName(item.type)}`}
+          {fullDate(started, tz)} · {trigger}{item && ` · ${typeName(item.type)}`}
         </span>
       </div>
 
@@ -122,9 +130,44 @@ export function RunDetail() {
         </section>
       )}
 
+      {restore && <Restored run={run} />}
       <Steps run={run} typeName={typeName} />
       <Log log={log} tz={tz} />
     </>
+  )
+}
+
+/** A restore's result per item, and where the replaced files went. */
+function Restored({ run }: { run: Run }) {
+  const { t } = useTranslation()
+  const rows = run.restore ?? []
+  const running = run.status === 'running'
+  // only a copy that started and did not fully succeed holds the scheduled backups
+  const held = !running && run.trigger !== 'dry_run' && rows.some((r) => r.copy_started && r.status !== 'success')
+  return (
+    <section aria-labelledby="run-items" className="flex flex-col gap-3 rounded-2xl border border-line bg-panel px-6 py-5">
+      <h2 id="run-items" className="m-0 font-heading text-lg font-semibold">{t('restore.items')}</h2>
+      <ul aria-labelledby="run-items" className="m-0 flex list-none flex-col p-0">
+        {rows.map((r) => (
+          <li key={r.item_id} className="flex flex-col gap-1 border-t border-line py-3 first:border-t-0 first:pt-0">
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-semibold [overflow-wrap:anywhere]">{r.name}</span>
+              {r.status ? <StatusPill status={r.status} />
+                : !running && <span className="text-[13px] text-faint">{t('restore.not_started')}</span>}
+            </span>
+            {restoreCounts(r) && <span className="text-soft">{restoreCounts(r)}</span>}
+            {r.message && <span className="text-soft [overflow-wrap:anywhere]">{msg(r.message)}</span>}
+          </li>
+        ))}
+      </ul>
+      {held && <p className="m-0 font-semibold text-warn">{t('restore.held')}</p>}
+      {run.undo && (
+        <p className="m-0 text-soft [overflow-wrap:anywhere]">
+          {run.undo_bytes == null ? t('restore.undo_no_size', { path: run.undo })
+            : t('restore.undo', { path: run.undo, size: bytes(run.undo_bytes) })}
+        </p>
+      )}
+    </section>
   )
 }
 

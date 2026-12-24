@@ -20,6 +20,7 @@ export function mockApi(overrides: Record<string, unknown> = {}) {
     const all = { ...api, ...overrides }
     if (method === 'DELETE') return new Response(null, { status: 204 })
     const body = key in all ? all[key] : method === 'GET' ? null : JSON.parse(String(init?.body ?? '{}'))
+    if (body instanceof Response) return body.clone() // an error answer, e.g. a 409
     return new Response(JSON.stringify(body), { status: body === null ? 404 : 200 })
   }))
   return calls

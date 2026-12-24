@@ -136,3 +136,52 @@ describe('a compressed run', () => {
     expect(screen.queryByText('1.2 GB')).not.toBeInTheDocument()
   })
 })
+
+describe('a restore', () => {
+  const row = (item_id: string, over: object) => ({
+    item_id, name: item_id, source: `/share/${item_id}`, archive: false, ticked: true, notes: [], space: [], copy_started: false, ...over,
+  })
+  const restore = {
+    id: 'restore-1', item_id: 'tg3', kind: 'restore', trigger: 'manual', status: 'failure', started: '2026-11-10T14:09:00+01:00',
+    ended: '2026-11-10T14:10:00+01:00', files: 3, bytes: 2048, exit_code: 11, message: { code: 'restore_items_failed', params: { failed: 2, total: 3 } },
+    steps: [], undo: '/config/restore-undo/restore-1', undo_bytes: 4096,
+    restore: [
+      row('docs', { status: 'success', create: 3, replace: 2, bytes: 2048 }),
+      row('photos', { status: 'failure', create: 1, replace: 0, bytes: 10, copy_started: true, message: { code: 'rsync_failed', params: { exit_code: 11 } } }),
+      row('later', { status: null }),
+    ],
+  }
+  const show = (over: object = {}) => {
+    mockApi({ 'runs/restore-1': { run: { ...restore, ...over }, log: [] } })
+    at('restore-1')
+  }
+
+  test('shows each item, the undo folder, and that the failed one is held', async () => {
+    show()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Restore: nas-backup' })).toBeInTheDocument()
+    const list = screen.getByRole('list', { name: 'Items' })
+    const [docs, photos, later] = within(list).getAllByRole('listitem')
+    expect(within(docs).getByText('Success')).toBeInTheDocument()
+    expect(within(docs).getByText('3 new, 2 replaced, 2 KB')).toBeInTheDocument()
+    expect(within(photos).getByText('rsync failed with exit code 11')).toBeInTheDocument()
+    expect(within(later).getByText('Not started')).toBeInTheDocument()
+    expect(screen.getByText('Replaced files are kept in /config/restore-undo/restore-1 (4 KB) until you remove that folder yourself.')).toBeInTheDocument()
+    expect(screen.getByText(/Scheduled backups of the items that did not fully succeed are paused/)).toBeInTheDocument()
+    expect(screen.queryByText('Deleted on target')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Mirror is|rsync · full|Compressed/)).not.toBeInTheDocument()
+    expect(screen.getByText(/· Restore$/)).toBeInTheDocument()
+  })
+
+  test('a dry run is not said to hold anything, and keeps nothing', async () => {
+    show({ trigger: 'dry_run', undo: null, undo_bytes: null })
+    expect(await screen.findByText(/· Restore, dry run$/)).toBeInTheDocument()
+    expect(screen.queryByText(/are paused/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Replaced files are kept/)).not.toBeInTheDocument()
+  })
+
+  test('nothing is held when no copy began', async () => {
+    show({ restore: [row('docs', { status: 'failure', message: { code: 'restore_stale', params: {} } })] })
+    expect(await screen.findByText(/Do a new dry run/)).toBeInTheDocument()
+    expect(screen.queryByText(/are paused/)).not.toBeInTheDocument()
+  })
+})

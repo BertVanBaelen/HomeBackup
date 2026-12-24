@@ -38,6 +38,7 @@ from .models import (
     RunDetail,
     Settings,
     Status,
+    StepResult,
     Stored,
     Target,
     TargetIn,
@@ -163,6 +164,7 @@ class Store:
         store.sources = {p: data / "fs" / p.strip("/") for p in SOURCE_ROOTS}
         if fresh:
             _demo_files(data / "fs")
+            _demo_restorable(store)
         if start_running:
             store.runner.request(next(i.id for i in fx.ITEMS if i.name == fx.RUNNING["item"]), "scheduled")
         return store
@@ -640,6 +642,16 @@ def _size(e: os.DirEntry) -> int | None:
         return e.stat(follow_symlinks=False).st_size
     except OSError:
         return None
+
+
+def _demo_restorable(store: Store):
+    """What a restore looks for: each item's newest good run with the plan it ran, and its folder on the target."""
+    for item in store.items.values():
+        run = store.history.get(store.history.newest(item.id, good=True).id)
+        run.steps = [StepResult(**st.model_dump(), exit_code=run.exit_code if st.argv[0] == "rsync" else 0)
+                     for st in store.plan_for(item).steps]
+        store.history.save(run)
+        (store.mount_root / item.target_id / item.target_path).mkdir(parents=True, exist_ok=True)
 
 
 def _demo_files(fs: Path):

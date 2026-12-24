@@ -95,3 +95,58 @@ describe('compressed runs', () => {
     expect(screen.queryByText(/Archive ·/)).not.toBeInTheDocument()
   })
 })
+
+describe('restore', () => {
+  const page = api['runs?limit=12'] as { total: number; counts: object }
+  const run = (id: string, over: object) => ({
+    id, item_id: 'it5', kind: 'backup', trigger: 'scheduled', status: 'success', started: '2026-11-10T01:30:00+01:00',
+    ended: '2026-11-10T01:32:00+01:00', files: 3, bytes: 100, deleted: null, exit_code: 0, message: null, ...over,
+  })
+  const record = (id: string, over: object) => run(id, { item_id: 'tg3', kind: 'restore', trigger: 'manual', files: null, bytes: null, ...over })
+  const show = () => {
+    mockApi({
+      'runs?limit=12': { ...page, total: 5, restorable: ['good'], runs: [
+        run('good', {}), run('older', { started: '2026-11-09T01:30:00+01:00' }), run('gone', { item_id: 'it99' }),
+        record('restore-1', {}), record('restore-2', { trigger: 'dry_run' }),
+      ] },
+      'targets/tg3/restore': [],
+    })
+    renderPage(<History />)
+  }
+
+  test('only the newest good run of an item can be restored', async () => {
+    show()
+    const rows = await screen.findAllByRole('listitem')
+    expect(rows).toHaveLength(5)
+    const [good, older, gone, restore, dry] = rows
+    // beside the row's link, never inside it
+    await within(good).findByRole('button', { name: /^Restore ha-config, / })
+    for (const link of within(good).getAllByRole('link')) expect(within(link).queryByRole('button')).not.toBeInTheDocument()
+    const off = within(older).getByRole('button', { name: /^Restore ha-config, / })
+    expect(off).toHaveAttribute('aria-disabled', 'true')
+    expect(within(older).queryByText(/Only the newest good run/)).not.toBeInTheDocument()
+    await userEvent.click(off)
+    expect(within(older).getByRole('status')).toHaveTextContent(
+      'Only the newest good run of an item can be restored: the backup holds the latest state.')
+    expect(off).toHaveAccessibleDescription(/Only the newest good run/)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    for (const row of [gone, restore, dry]) expect(within(row).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  test('the button opens the dialog of the row item\'s target', async () => {
+    show()
+    const [good] = await screen.findAllByRole('listitem')
+    const button = await within(good).findByRole('button', { name: /^Restore ha-config, / })
+    expect(button).not.toHaveAttribute('aria-disabled')
+    await userEvent.click(button)
+    expect(await screen.findByRole('dialog', { name: 'Restore from nas-backup' })).toBeInTheDocument()
+  })
+
+  test('a restore record is labelled and carries the target\'s name', async () => {
+    show()
+    const [, , , restore, dry] = await screen.findAllByRole('listitem')
+    expect((await within(restore).findAllByText('nas-backup')).length).toBeGreaterThan(0)
+    expect(within(restore).getAllByText('Restore').length).toBeGreaterThan(0)
+    expect(within(dry).getAllByText(/Restore, dry run/).length).toBeGreaterThan(0)
+  })
+})
