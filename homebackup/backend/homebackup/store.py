@@ -603,9 +603,10 @@ class Store:
                 # a restore that was started from this dry run is a newer record: one dry run, at most one restore
                 if self.history.newest_restore(target_id).id != dry_run_id or len(rows) != len(set(item_ids or [])):
                     raise needs_dry_run
-                # shortcut: counts every archive item's staging at once though each is removed before the next, upgrade if
-                # this refuses restores that would fit
-                if error := space_error([x for r in rows for x in r.space]):
+                space = [x for r in rows for x in r.space]
+                # each archive item's staging folder is removed before the next one's: only the largest counts
+                largest = max((x for x in space if x.folder == "staging"), key=lambda x: x.need, default=None)
+                if error := space_error([x for x in space if x.folder != "staging" or x is largest]):
                     raise Refused(error)
             if not rows:
                 raise needs_dry_run

@@ -50,7 +50,7 @@ class RunPage(BaseModel):
     runs: list[RunSummary]
     total: int
     counts: dict[str, int]
-    restorable: list[str]  # ids of each existing item's newest good run: only those rows can be restored
+    restorable: list[str]  # ids of each existing item's newest good run: only those rows offer Restore
 
 
 class RestoreStart(BaseModel):

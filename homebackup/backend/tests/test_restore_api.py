@@ -154,6 +154,20 @@ def test_items_that_fit_alone_but_not_together(client, s):
     assert start(client, run_id, "a").status_code == 200
 
 
+def test_only_the_largest_staging_folder_counts(client, s):
+    def needs(item_id, staging):
+        return row(item_id, space=[
+            RestoreSpace(folder=f, path=f"/{f}/{item_id}", fs=1, need=n * GIB, free=20 * GIB)
+            for f, n in (("destination", 2), ("staging", staging))])
+
+    # a and c: 2 + 2 + 9 GiB plus 10 % fits in the 20 GiB, where 2 + 2 + 9 + 9 would not
+    run_id = dry(s, needs("a", 9), needs("b", 15), needs("c", 9))
+    response = start(client, run_id, "a", "b")
+    assert refused(response) == "restore_no_space"
+    assert response.json()["detail"]["params"]["min"] == 19 * GIB + 19 * GIB // 10
+    assert start(client, run_id, "a", "c").status_code == 200
+
+
 def test_a_restore_waits_for_a_backup_and_only_one_is_started(client, s):
     s.exec.rsync_seconds = 60
     client.post("/api/v1/items/a/run")

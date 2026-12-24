@@ -22,10 +22,11 @@ The restore shows in History, and its page has the result per item (the Dashboar
 
 - Files that differ are **replaced**, also files that are newer than the backup.
 - Files and folders that the backup does not have **stay**. Nothing is deleted.
+- **Deleted, moved and renamed files can come back.** With *Delete on the target* off, a backup keeps the files that you removed from the source since earlier backups, under their old names, and the restore copies those back too. The Restore screen says so for these items. A compressed item holds only what was there at its last backup.
 - A missing source folder is created.
 - Files are compared by size and date, not by content. The content of a file with the same size and date is left alone, even if it is damaged.
 - **Owner, group and permissions are also put back on files and folders that did not change**, for targets whose rsync flags keep owners (`-a`) and for compressed items (see the table below). A file you made private after the backup becomes as open as it was then. The dry run does not count these, and there is no undo copy: note the owners and permissions you need before you restore.
-- Links that are absolute or lead out of the folder are not restored, and you get no message about them.
+- Links that are absolute or lead out of the folder are not restored, and you get no message about them. The item still ends in *Success*, so its scheduled backups are not paused, and with *Delete on the target* on, a later backup also removes those links from the target if they are gone from the source.
 - A compressed item is first unpacked into HomeBackup's private folder, so that folder needs room for it too.
 - Space: each disk needs what the restore writes plus 1 GiB or 10 %, whichever is larger. Folders on one disk are added up.
 - The target is mounted read-only. It is never changed.
@@ -49,7 +50,7 @@ The restore shows in History, and its page has the result per item (the Dashboar
 
 **Scheduled backups are paused after an unfinished restore.** If a restore that you confirmed did not end in *Success* for an item (failed, cancelled, warning or restart), scheduled backups of that item fail with *The last restore to … was not complete* (a failed run like any other: your failure script is called). The same goes for every item whose source is that folder, holds it or lies inside it. This also holds for an item that the restore had not started on yet, for example when you cancel while it waits: its folder is still incomplete. So an incomplete folder does not overwrite the good copy.
 
-- It ends when the restored item itself has a backup run with Success or Warning, or a restore with Success.
+- It ends when the restored item itself has a backup run with Success or Warning, or a restore with Success. Another item that restores the same folder from a second target does not end it.
 - **Run now** still works. **Check the folder first:** the run copies it over the backup as it is (and with *Delete on the target* removes what is missing). A manual run of an overlapping item does not end the pause.
 - An item whose restore always ends in Warning stays paused until a manual backup succeeds or warns.
 - Deleting the restored item ends the pause for the items around it.
@@ -74,7 +75,7 @@ A **Warning** means that some files could not be copied, for example because a n
 
 **Known limits.** A network share that swaps a folder for a link between HomeBackup's check and the copy is not caught (drives are mounted so that links on them are not followed); the same holds for a source folder that something else swaps for a link at that moment. Two targets that point at the same drive or share are not recognised as one: if an item of the other target writes into the same folder, its files are restored into your source too. Use one target per drive or share. The developers' demo mode cannot restore on native Windows.
 
-**Links on the target and backups.** Since the source folders are writable, a backup run (and its dry run) stops before it copies anything when the item's folder on the target, or a folder above it, is a symbolic link: writing through it could change or delete files in a source. Replace the link by a real folder, or change the item's *Target path*. A network share that swaps the folder for a link between this check and the copy is not caught here either, so back up only to shares you trust.
+**Links on the target and backups.** Since the source folders are writable, a backup run (and its dry run, except for a compressed item: only its real run stops) stops before it copies anything when the item's folder on the target, or a folder above it, is a symbolic link: writing through it could change or delete files in a source. Replace the link by a real folder, or change the item's *Target path*. A network share that swaps the folder for a link between this check and the copy is not caught here either, so back up only to shares you trust.
 
 ### Restoring without HomeBackup
 

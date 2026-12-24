@@ -80,7 +80,7 @@ A restore SHALL move every file it replaces into an undo folder under the add-on
 - **THEN** the file is still there after the restore
 
 ### Requirement: Space is checked before anything is copied
-A restore SHALL be refused, with a message naming a folder, when the destination, the undo folder or the staging folder would not have the room needed plus a margin (the larger of 1 GiB and 10 %). The needs of folders on one filesystem SHALL be added up, so that the same free bytes are not counted twice.
+A restore SHALL be refused, with a message naming a folder, when the destination, the undo folder or the staging folder would not have the room needed plus a margin (the larger of 1 GiB and 10 %). The needs of folders on one filesystem SHALL be added up, so that the same free bytes are not counted twice. Of the staging folders only the largest SHALL count, because each is removed before the next is made.
 
 #### Scenario: Not enough room
 - **WHEN** the dry run finds less free space than the restore needs
@@ -175,6 +175,13 @@ For an item with Delete on the target that can be restored, the dialog SHALL war
 - **WHEN** the dialog lists an item with Delete on the target that is not refused
 - **THEN** it shows the warning
 
+### Requirement: Files that can come back are named
+For an item copied as a mirror with Delete on the target off that can be restored, the dialog SHALL say, before the confirm, that files deleted, moved or renamed in the source since earlier backups can come back. The restore itself SHALL NOT treat those files differently.
+
+#### Scenario: Delete is off
+- **WHEN** the dialog lists such an item
+- **THEN** it shows the note, and it does not show it for a compressed item or an item with Delete on the target
+
 ### Requirement: Results are reported per item
 A restore SHALL end per item as Success, Warning or Failure, using the rsync exit-code mapping, and the whole restore SHALL be as bad as its worst item. A failing item SHALL NOT stop the others. The result SHALL name the undo folder and its size.
 
@@ -190,7 +197,11 @@ The source maps SHALL be read-write in the add-on configuration, and a backup SH
 - **THEN** it is refused exactly as before
 
 ### Requirement: A backup never writes through a link on the target
-Before every backup step that writes below the mount point, HomeBackup SHALL refuse when a folder of its destination below the mount point is a symbolic link. The run SHALL then fail with a readable message before anything is copied or deleted, a dry run too, and the check SHALL create nothing. The Test-target probe file SHALL be created without following a link. A network share that swaps a folder for a link between the check and the program is a known limit, and the guide SHALL name it.
+Before every backup step that writes below the mount point, HomeBackup SHALL refuse when a folder of its destination below the mount point is a symbolic link. The run SHALL then fail with a readable message before anything is copied or deleted, a mirror dry run too, and the check SHALL create nothing. The Test-target probe file SHALL be created without following a link. A network share that swaps a folder for a link between the check and the program is a known limit, and the guide SHALL name it.
+
+#### Scenario: Compressed item
+- **WHEN** the folder of a compressed item on the target is a link
+- **THEN** its real run refuses it, and its dry run, which writes nothing, does not look
 
 #### Scenario: Planted link with Delete on
 - **WHEN** the item's folder on the target, or a folder above it, is a link into a source folder and the item has Delete on the target

@@ -167,7 +167,7 @@ async def _item(runner: Runner, run: RunDetail, job: Job, steps: list[tuple[str,
         if role in ("list", "extract"):
             if code != 0:
                 raise Refused(Message(code="restore_extract_failed", params={"exit_code": code}))
-            if any("Removing leading" in line for line in lines):  # an absolute or ".." name: tar still exits 0
+            if any("Removing leading" in line for line in lines):  # a name that reaches out: -t exits 0 for all of them, -x for an absolute one (and 2 for "..")
                 raise Refused(Message(code="restore_archive_unsafe"))
         elif code in WARNING_EXITS:
             warning = Message(code="rsync_partial", params={"exit_code": code})
