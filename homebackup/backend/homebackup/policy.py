@@ -1,7 +1,7 @@
 """What a type's steps may do. One policy for every type, built-in or not (design 6.6).
 
 Guard rails against honest mistakes (including an AI's): rsync options are default-deny, rsync sources stay inside the
-item's source, the source stays inside the folders HA maps read-only, and types may only run rsync and find.
+item's source, the source stays inside the folders HA maps, and types may only run rsync and find.
 A restore writes the other way round, so it has its own, narrower rules (restore_error, restore_tar_error).
 """
 

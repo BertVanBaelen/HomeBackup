@@ -122,7 +122,7 @@ class Store:
         self.types = load_types(self.type_dirs, self.approvals.load())
         self.last_free: dict[str, int | None] = {}
         self.archive_problem: Message | None = None  # set by check_archive_tools: compressed items cannot run
-        # the read-only source folders HA maps into the add-on: visible path -> real path
+        # the source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
         self.runner = Runner(self)
         self._starting_restore = threading.Lock()
@@ -435,7 +435,13 @@ class Store:
             mounted = True
             try:
                 p = Path(mp) / ".homebackup-probe"
-                p.write_text("ok")
+                p.unlink(missing_ok=True)  # a leftover, or a planted link: the link goes, not what it points to
+                # O_EXCL: created here or not at all, never written through a link
+                fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                try:
+                    os.write(fd, b"ok")
+                finally:
+                    os.close(fd)
                 p.unlink()
             except OSError:
                 return TargetTest(ok=False, device=device, problem=Message(code="not_writable"))

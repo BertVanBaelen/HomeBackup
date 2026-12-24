@@ -253,6 +253,12 @@ class Runner:
                     continue
                 if argv[0] == "mount":
                     await self._clear_mountpoint(run, umount, argv[-1], log)
+                if argv[0] == "rsync":  # --delete through a planted link would empty a source folder
+                    st.exit_code = -1  # a refusal shows as failed, not as "not run"
+                    for step in plan.steps:  # all of the run's copies, so that a refusal leaves nothing half done
+                        if step.argv[:1] == ["rsync"]:
+                            await asyncio.to_thread(archive.refuse_links, mp, step.argv[-1])
+                    st.exit_code = None
                 raw = None
                 if planned.capture:
                     tmp.mkdir(parents=True, exist_ok=True)

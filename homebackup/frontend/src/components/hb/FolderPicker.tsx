@@ -6,7 +6,7 @@ import { bytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Sheet } from './Sheet'
 
-/** Lazy tree of the read-only source folders: folders open on demand and can be selected; files are shown, not picked. */
+/** Lazy tree of the source folders: folders open on demand and can be selected; files are shown, not picked. */
 export function FolderTree({ selected, onSelect }: { selected: string; onSelect: (path: string) => void }) {
   const { t } = useTranslation()
   const roots = useBrowse(null)

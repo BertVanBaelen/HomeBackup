@@ -81,7 +81,7 @@ export const useDevices = () => useQuery({ queryKey: ['devices'], queryFn: () =>
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => call<Settings>('settings') })
 export const useConfigStatus = () => useQuery({ queryKey: ['config'], queryFn: () => call<ConfigStatus>('config') })
 export const useTypes = () => useQuery({ queryKey: ['types'], queryFn: () => call<BackupType[]>('types') })
-/** One folder of the read-only source folders; no path = the list of source roots. */
+/** One folder of the source folders; no path = the list of source roots. */
 export const useBrowse = (path: string | null, enabled = true) => useQuery({
   queryKey: ['browse', path], queryFn: () => call<Listing>(path ? `browse?path=${encodeURIComponent(path)}` : 'browse'), enabled,
 })

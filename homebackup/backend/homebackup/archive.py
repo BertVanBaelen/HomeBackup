@@ -1,10 +1,11 @@
 """Archive files on an untrusted target: every operation goes through a directory fd and never follows a link.
 
-POSIX only (the add-on runs on Linux); the O_* constants are read inside the functions so the module imports on
-Windows too."""
+POSIX only (the add-on runs on Linux), except `refuse_links`; the O_* constants are read inside the functions so the
+module imports on Windows too."""
 
 import errno
 import os
+import posixpath
 import stat
 
 
@@ -55,6 +56,26 @@ def open_folder(mount: str, rel: str, create: bool) -> int:
     except BaseException:
         os.close(fd)
         raise
+
+
+def refuse_links(mount: str, path: str) -> None:
+    """Raises when a folder of `path` below `mount` is a link: a program told to write to `path` would leave the target.
+    Creates nothing; a part that does not exist yet is fine."""
+    # shortcut: a share that swaps a folder for a link after this check is not caught, upgrade when rsync can write
+    # to an open folder instead of a path
+    rel = posixpath.relpath(path, mount)
+    parts = path.removeprefix(f"{mount}/").split("/")
+    if not path.startswith(f"{mount}/") or ".." in parts:
+        raise ArchiveError("archive_folder_unsafe", {"path": rel})
+    here = mount
+    for part in filter(None, parts):
+        here = f"{here}/{part}"
+        try:
+            mode = os.lstat(here).st_mode
+        except FileNotFoundError:
+            return
+        if stat.S_ISLNK(mode):
+            raise ArchiveError("archive_folder_unsafe", {"path": posixpath.relpath(here, mount)})
 
 
 def create_partial(dfd: int, name: str) -> int:
