@@ -6,7 +6,7 @@ Back up Home Assistant, Immich and media folders to USB drives and network share
 
 How to get files back: with HomeBackup, or without it. This guide is also [on GitHub](https://github.com/BertVanBaelen/HomeBackup/blob/main/homebackup/DOCS.md), for when Home Assistant itself is gone. Nothing in it has been tried on a real Home Assistant yet.
 
-**Files missing or damaged? Switch the item off first** (item editor, *Enabled*). The target holds the latest state only, so the next backup run puts what is in the source now over the good copy. With *Delete on the target* on, it also removes the missing files from the backup, possibly before you get to them; the Restore screen warns about this but cannot prevent it. A switched-off item can still be restored. Switch it on again afterwards.
+**Files missing or damaged? Switch the item off first** (item editor, *Enabled*). The target holds the latest state only, so the next backup run puts what is in the source now over the good copy. With *Delete on the target* on, it also removes the missing files from the backup, possibly before you get to them; the Restore screen warns about this but cannot prevent it. A switched-off item can still be restored. **Switch it on again only when** its restore ended in *Success*, or you copied its files back by hand and checked them: a switched-on item with a missed schedule runs within a minute and copies the source over the backup as it is.
 
 ### Restoring with HomeBackup
 
@@ -23,7 +23,8 @@ The restore shows in History, and its page has the result per item (the Dashboar
 - Files that differ are **replaced**, also files that are newer than the backup.
 - Files and folders that the backup does not have **stay**. Nothing is deleted.
 - A missing source folder is created.
-- Files are compared by size and date, not by content. A file with the same size and date is left alone, even if its content is damaged.
+- Files are compared by size and date, not by content. The content of a file with the same size and date is left alone, even if it is damaged.
+- **Owner, group and permissions are also put back on files and folders that did not change**, for targets whose rsync flags keep owners (`-a`) and for compressed items (see the table below). A file you made private after the backup becomes as open as it was then. The dry run does not count these, and there is no undo copy: note the owners and permissions you need before you restore.
 - Links that are absolute or lead out of the folder are not restored, and you get no message about them.
 - A compressed item is first unpacked into HomeBackup's private folder, so that folder needs room for it too.
 - Space: each disk needs what the restore writes plus 1 GiB or 10 %, whichever is larger. Folders on one disk are added up.
@@ -39,9 +40,10 @@ The restore shows in History, and its page has the result per item (the Dashboar
 
 **The undo folder.** Every replaced file is first moved to `/addon_configs/<slug>/restore-undo/<restore>/<item>/` (the screen calls it `/config/restore-undo/...`: that is this add-on's config folder, not Home Assistant's). You reach it with, for example, the Samba or SSH add-on.
 
+- `<item>` is the item's hidden id, not its name (characters that do not fit a folder name are replaced). You find the id in `/addon_configs/<slug>/homebackup.yaml`: the `id:` of the item with that `name:`.
 - It stays until **you** remove it, and it takes disk space.
 - For now it is also part of Home Assistant's backups of this add-on. It can hold private files, such as `secrets.yaml`.
-- **Undo by hand:** copy what is in `<item>/` back over the item's source folder. If you restored several items, do them in reverse order of the restore's copy steps (last one first). Files that the restore added as new are not removed by this, and HomeBackup does not list their names.
+- **Undo by hand:** copy what is in `<item>/` back over the item's source folder. If you restored several items, do them in reverse order of the restore's copy steps (last one first). Files that the restore added as new are not removed by this, and HomeBackup does not list their names. Owners and permissions that changed on otherwise unchanged files do not come back either.
 
 **After a cancel or a restart of the add-on**, files that were already restored stay. A hidden file named `.<name>.<6 characters>` may be left in the source folder; you can delete it.
 
@@ -70,7 +72,9 @@ The restore shows in History, and its page has the result per item (the Dashboar
 
 A **Warning** means that some files could not be copied, for example because a non-empty folder stands where the backup has a file. The run log names them.
 
-**Known limits.** A network share that swaps a folder for a link between HomeBackup's check and the copy is not caught (drives are mounted so that links on them are not followed); the same holds for a source folder that something else swaps for a link at that moment. The developers' demo mode cannot restore on native Windows.
+**Known limits.** A network share that swaps a folder for a link between HomeBackup's check and the copy is not caught (drives are mounted so that links on them are not followed); the same holds for a source folder that something else swaps for a link at that moment. Two targets that point at the same drive or share are not recognised as one: if an item of the other target writes into the same folder, its files are restored into your source too. Use one target per drive or share. The developers' demo mode cannot restore on native Windows.
+
+**Links on the target and backups.** Since the source folders are writable, a backup run (and its dry run) stops before it copies anything when the item's folder on the target, or a folder above it, is a symbolic link: writing through it could change or delete files in a source. Replace the link by a real folder, or change the item's *Target path*. A network share that swaps the folder for a link between this check and the copy is not caught here either, so back up only to shares you trust.
 
 ### Restoring without HomeBackup
 
@@ -80,7 +84,8 @@ A **Warning** means that some files could not be copied, for example because a n
 2. Install Home Assistant and choose to restore from a backup: upload the `.tar` file and enter the key. The backup must include the HomeBackup add-on.
 3. HomeBackup returns with its items, targets, share passwords and run history, as they were when that backup was made.
 4. Open HomeBackup and **switch off every item**. HomeBackup catches up missed schedules as soon as the target is reachable, and a run from empty or older folders would overwrite your good copy.
-5. Connect the drive or NAS, restore from the target as above, check the result, then switch the items on again.
+5. Connect the drive or NAS, restore from the target as above and check the result.
+6. **Switch on only** the items whose restore ended in *Success*, and those you copied back by hand and checked. Leave every other item off (not ticked, failed, never backed up, your own types): a switched-on item with a missed schedule runs within a minute and overwrites its good copy.
 
 An item that had never succeeded at the time of that backup shows as *never backed up*, and an item added later is not there: copy those by hand. The backup date on the Restore screen comes from the old history; the copy on the target can be newer.
 
@@ -98,7 +103,7 @@ An item that had never succeeded at the time of that backup shows as *never back
 
 **Items of your own types.** The type decides what goes where: open the item's plan preview (or the type's `plan.py`) and copy the other way round.
 
-**A reinstalled add-on without its history.** Items show *Never backed up successfully* and nothing is offered. **Do not run a backup to change that:** a backup of an empty or new folder overwrites the copy. Copy the files back by hand.
+**A reinstalled add-on without its history.** Items show *Never backed up successfully* and nothing is offered. **First switch every item off**, with the drive or NAS still disconnected if you can. Not running a backup yourself is not enough: every switched-on item runs by itself at its next scheduled time, and a backup of an empty or new folder overwrites the only copy (with *Delete on the target* on, it empties it). Then copy the files back by hand, check them, and switch on only the items you did this for.
 
 ## Version 0.5
 
@@ -227,7 +232,7 @@ Each item on the Dashboard shows, under its path, what its newest good run (Succ
 
 ## Why the add-on needs privileges
 
-HomeBackup mounts your USB drives (found by UUID or label) and SMB/NFS shares itself, under `/mnt/hb/` inside the add-on. Mounting needs `SYS_ADMIN`, access to the block devices (`full_access`, `udev`), and AppArmor turned off. This lowers the add-on's security rating. HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync`, `find` and, for items with Compress on, `tar` (which starts `zstd`), never through a shell. The source folders (`/homeassistant`, `/backup`, `/media`, `/share`) are mapped writable for Restore: HomeBackup only writes to a source during a restore that you confirm. Share passwords are stored in the add-on's private `/data` folder, never in `homebackup.yaml` or a log.
+HomeBackup mounts your USB drives (found by UUID or label) and SMB/NFS shares itself, under `/mnt/hb/` inside the add-on. Mounting needs `SYS_ADMIN`, access to the block devices (`full_access`, `udev`), and AppArmor turned off. This lowers the add-on's security rating. HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync`, `find` and, for items with Compress on, `tar` (which starts `zstd`), never through a shell. The source folders (`/homeassistant`, `/backup`, `/media`, `/share`) are mapped writable for Restore: HomeBackup only writes to a source during a restore that you confirm. A backup refuses to write through a link on the target; the one known gap, a network share that swaps a folder at the wrong moment, is under *Known limits* in the Restore guide. Share passwords are stored in the add-on's private `/data` folder, never in `homebackup.yaml` or a log.
 
 ## Access
 

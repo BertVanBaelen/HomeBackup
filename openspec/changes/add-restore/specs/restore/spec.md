@@ -47,7 +47,7 @@ The restore SHALL start only after the user completes the hold-to-confirm for th
 - **THEN** the two can be restored
 
 #### Scenario: A backup in between
-- **WHEN** an item was backed up after the dry run, or its target or plan changed
+- **WHEN** an item was backed up after the dry run, or the commands that find, mount or unmount its target changed
 - **THEN** that item is refused and a new dry run is asked for
 
 ### Requirement: An item that cannot be restored safely is refused with its reason
@@ -165,10 +165,10 @@ The hold SHALL end only when the restored item has a backup run of its own that 
 - **THEN** its scheduled backups and those of the items around it run again
 
 ### Requirement: Delete on the target is warned about, not prevented
-For an item with Delete on the target, the dialog SHALL warn that a backup which runs before the restore removes from the target what is missing in the source. HomeBackup does not prevent it: the next scheduled run can already have emptied the backup before the user restores.
+For an item with Delete on the target that can be restored, the dialog SHALL warn that a backup which runs before the restore removes from the target what is missing in the source. HomeBackup does not prevent it: the next scheduled run can already have emptied the backup before the user restores.
 
 #### Scenario: Delete is on
-- **WHEN** the dialog lists an item with Delete on the target
+- **WHEN** the dialog lists an item with Delete on the target that is not refused
 - **THEN** it shows the warning
 
 ### Requirement: Results are reported per item
@@ -179,11 +179,18 @@ A restore SHALL end per item as Success, Warning or Failure, using the rsync exi
 - **THEN** the other two are still restored and the restore ends as Failure, listing which item failed
 
 ### Requirement: The maps are read-write only for restore, and the promise is reworded
-The source maps SHALL be read-write in the add-on configuration, and backups SHALL still never write to a source: the backup policy and the unchanged `rsync_target_as_source` rule keep refusing it. DOCS, README and the texts of the item editor, the folder picker and the plan preview SHALL say that HomeBackup only writes to a source during a restore that the user confirms.
+The source maps SHALL be read-write in the add-on configuration, and a backup SHALL NOT write to a source: the backup policy and the unchanged `rsync_target_as_source` rule keep refusing it. DOCS, README and the texts of the item editor, the folder picker and the plan preview SHALL say that HomeBackup only writes to a source during a restore that the user confirms.
 
 #### Scenario: Backup policy unchanged
 - **WHEN** a backup plan names a source as an rsync destination
 - **THEN** it is refused exactly as before
+
+### Requirement: A backup never writes through a link on the target
+Before every backup step that writes below the mount point, HomeBackup SHALL refuse when a folder of its destination below the mount point is a symbolic link. The run SHALL then fail with a readable message before anything is copied or deleted, a dry run too, and the check SHALL create nothing. The Test-target probe file SHALL be created without following a link. A network share that swaps a folder for a link between the check and the program is a known limit, and the guide SHALL name it.
+
+#### Scenario: Planted link with Delete on
+- **WHEN** the item's folder on the target, or a folder above it, is a link into a source folder and the item has Delete on the target
+- **THEN** the run fails, rsync does not run and the source folder keeps all its files
 
 ### Requirement: A written restore guide exists
 DOCS.md SHALL contain a restore guide that works without HomeBackup running: the recovery chain through a Home Assistant backup (new HA, upload the HA backup with the key from the emergency kit, HomeBackup returns with its items), copying HA backup tars, config files, Immich (files back, then Immich's own database restore), reading USB and NAS copies on a PC, the permission caveats per target preset, and how to undo a restore from the undo folder by hand.
@@ -193,8 +200,15 @@ DOCS.md SHALL contain a restore guide that works without HomeBackup running: the
 - **THEN** it tells them to restore the Home Assistant backup first and then use HomeBackup, and tells them how to read the copies without it
 
 ### Requirement: The guide says what can lose data or is left out
-The guide SHALL say to switch an item off first when files are missing or damaged, and to switch all items off before the target is connected after a Home Assistant backup was restored. It SHALL say which links are not restored, that the undo folder stays until removed, that items of user types are copied by hand and that after a reinstall without history nothing is offered.
+The guide SHALL say to switch an item off first when files are missing or damaged. It SHALL say that owners and permissions of unchanged files can change without an undo copy, which links are not restored, that the undo folder stays until removed, that items of user types are copied by hand and that after a reinstall without history nothing is offered.
 
 #### Scenario: Files are missing
 - **WHEN** a user with missing files reads the guide
 - **THEN** its first advice is to switch the item off before the next backup runs
+
+### Requirement: The guide keeps the scheduler away from the only copy
+The guide SHALL say to switch every item off before the target is connected after a Home Assistant backup was restored, and first of all after a reinstall without history. It SHALL say to switch on again only items restored with Success, or copied back by hand and checked.
+
+#### Scenario: Reinstall without history
+- **WHEN** a user whose items show as never backed up reads the guide
+- **THEN** its first advice is to switch every item off, because the scheduler would copy an empty folder over the backup

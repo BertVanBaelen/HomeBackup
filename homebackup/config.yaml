@@ -10,7 +10,8 @@ init: false
 ingress: true
 panel_icon: mdi:backup-restore
 panel_title: HomeBackup
-# The sources are writable only for Restore (DOCS.md, "Restore guide"): a backup never writes to them.
+# The sources are writable only for Restore (DOCS.md, "Restore guide"). A backup does not write to them: it refuses a
+# target folder that is a link. Known gap: a network share that swaps a folder for a link after that check.
 # Plus the add-on's own config folder (homebackup.yaml, user types, restore-undo/) at /config
 map:
   - addon_config:rw

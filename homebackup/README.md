@@ -20,7 +20,7 @@ This add-on asks for more than most. They are needed to mount drives and shares,
 | `SYS_ADMIN` | `mount` and `umount` of the drive or share inside the add-on (under `/mnt/hb/`). |
 | `DAC_READ_SEARCH` | Bypasses file read permission checks, so rsync can read files that belong to other users. |
 | AppArmor off | The default profile blocks mounting. |
-| Maps `homeassistant_config`, `backup`, `media`, `share` (read and write) | The folders that get backed up. They are writable for Restore: HomeBackup only writes to a source during a restore that you confirm. |
+| Maps `homeassistant_config`, `backup`, `media`, `share` (read and write) | The folders that get backed up. They are writable for Restore: HomeBackup only writes to a source during a restore that you confirm (one known limit with untrusted network shares: see the Restore guide in `DOCS.md`). |
 | `addon_config` (read and write) | Its own `homebackup.yaml` and your backup types. |
 | `homeassistant_api` | Lists your scripts and calls the ones you choose as hooks. |
 
