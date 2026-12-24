@@ -20,6 +20,7 @@ from .models import (
     Listing,
     LogLine,
     Plan,
+    RestoreItem,
     Result,
     RunDetail,
     RunSummary,
@@ -30,6 +31,7 @@ from .models import (
     TargetTest,
     TargetView,
 )
+from .restore import restorable
 from .scheduler import Scheduler
 from .store import BadPath, Conflict, InUse, Refused, Store
 from .typeload import PlanError
@@ -48,6 +50,16 @@ class RunPage(BaseModel):
     runs: list[RunSummary]
     total: int
     counts: dict[str, int]
+    restorable: list[str]  # ids of each existing item's newest good run: only those rows can be restored
+
+
+class RestoreStart(BaseModel):
+    dry_run_id: str
+    item_ids: list[str]
+
+
+class RestoreStarted(BaseModel):
+    run_id: str
 
 
 class RunWithLog(BaseModel):
@@ -134,7 +146,8 @@ def build_api(store: Store) -> APIRouter:
     def runs(item_id: str | None = None, status: Result | None = None,
              limit: int = Query(12, ge=1, le=200), offset: int = Query(0, ge=0)) -> RunPage:
         rows, total, counts = store.history.query(item_id, status, limit, offset)
-        return RunPage(runs=rows, total=total, counts=counts)
+        newest = [good.id for i in store.items if (good := store.history.newest(i, good=True))]
+        return RunPage(runs=rows, total=total, counts=counts, restorable=newest)
 
     @api.get("/runs/{run_id}")
     def run(run_id: str) -> RunWithLog:
@@ -182,6 +195,31 @@ def build_api(store: Store) -> APIRouter:
             return await store.test_target(t)
         except InUse:
             raise HTTPException(409, {"code": "target_busy", "params": {"target": t.name}}) from None
+
+    # --- restore -----------------------------------------------------------------------------
+    def target_or_404(target_id: str) -> Target:
+        if t := store.targets.get(target_id):
+            return t
+        raise HTTPException(404, "Target not found")
+
+    def start(target_id: str, dry_run_id: str | None = None, item_ids: list[str] | None = None) -> RestoreStarted:
+        target_or_404(target_id)
+        try:
+            return RestoreStarted(run_id=store.start_restore(target_id, dry_run_id, item_ids))
+        except Refused as e:
+            raise HTTPException(409, {"code": e.message.code, "params": e.message.params}) from None
+
+    @api.get("/targets/{target_id}/restore")
+    def restore_items(target_id: str) -> list[RestoreItem]:
+        return restorable(store, target_or_404(target_id))
+
+    @api.post("/targets/{target_id}/restore/dry-run")
+    def restore_dry_run(target_id: str) -> RestoreStarted:
+        return start(target_id)
+
+    @api.post("/targets/{target_id}/restore")
+    def start_restore(target_id: str, body: RestoreStart) -> RestoreStarted:
+        return start(target_id, body.dry_run_id, body.item_ids)
 
     @api.get("/browse")
     def browse(path: str | None = None) -> Listing:

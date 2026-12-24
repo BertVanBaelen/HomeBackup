@@ -28,6 +28,8 @@ export type Result = RunSummary['status']
 export type Message = S['Message']
 export type Listing = S['Listing']
 export type Entry = S['Entry']
+export type RestoreItem = S['RestoreItem']
+export type RestoreSpace = S['RestoreSpace']
 
 const isMessage = (d: unknown): d is Message => typeof d === 'object' && d !== null && typeof (d as Message).code === 'string'
 
@@ -95,6 +97,11 @@ export const useRun = (id: string | undefined) => useQuery({
   refetchInterval: (q) => (q.state.data?.run.status === 'running' ? 2_000 : false),
 })
 
+/** Every item of the target and why one cannot be restored; nothing is mounted. */
+export const useRestoreItems = (targetId: string, enabled: boolean) => useQuery({
+  queryKey: ['restore', targetId], queryFn: () => call<RestoreItem[]>(`targets/${targetId}/restore`), enabled,
+})
+
 /** Checks and schedule preview for unsaved editor values (nothing is stored). */
 export const useItemCheck = (item: Item | undefined) => useQuery({
   queryKey: ['check', item], queryFn: () => call<ItemCheck>('items/check', { method: 'POST', json: item }),
@@ -111,6 +118,12 @@ export const useRunNow = () => useInvalidating((itemId: string) => call<Status>(
 export const useDryRun = () =>
   useInvalidating((itemId: string) => call<Status>(`items/${itemId}/run?dry_run=true`, { method: 'POST' }))
 export const useCancelRun = () => useInvalidating((runId: string) => call<Status>(`runs/${runId}/cancel`, { method: 'POST' }))
+
+// both answer with the run to follow with useRun
+export const useRestoreDryRun = () => useInvalidating((targetId: string) =>
+  call<S['RestoreStarted']>(`targets/${targetId}/restore/dry-run`, { method: 'POST' }))
+export const useStartRestore = () => useInvalidating(({ targetId, ...body }: S['RestoreStart'] & { targetId: string }) =>
+  call<S['RestoreStarted']>(`targets/${targetId}/restore`, { method: 'POST', json: body }))
 
 export const useSaveItem = () => useInvalidating((item: Item) =>
   item.id ? call<Item>(`items/${item.id}`, { method: 'PUT', json: item }) : call<Item>('items', { method: 'POST', json: item }))

@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -33,6 +34,7 @@ from .models import (
     Listing,
     Message,
     Plan,
+    RestoreItem,
     RunDetail,
     Settings,
     Status,
@@ -46,6 +48,7 @@ from .models import (
 from .overlap import overlaps, related
 from .plans import BUILTIN_TYPES, PlanError, build_plan, compress_error, load_types, mountpoint, type_ctx
 from .policy import SOURCE_ROOTS, under
+from .restore import restorable, space_error
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
 from .typeload import Approvals, fingerprint, read_files
@@ -62,7 +65,7 @@ class BadPath(Exception):
 
 
 class Refused(Exception):
-    """A save the rules refuse; `message` is the reason the UI translates."""
+    """A save or a restore the rules refuse; `message` is the reason the UI translates."""
 
     def __init__(self, message: Message):
         super().__init__(message.code)
@@ -121,6 +124,7 @@ class Store:
         # the read-only source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
         self.runner = Runner(self)
+        self._starting_restore = threading.Lock()
         self.publisher = Publisher(self, publish)
 
     # --- construction ----------------------------------------------------------------------
@@ -568,6 +572,43 @@ class Store:
 
     def scripts(self) -> list[str]:
         return self.list_scripts() or []
+
+    # --- restore -------------------------------------------------------------------------------
+    def start_restore(self, target_id: str, dry_run_id: str | None = None, item_ids: list[str] | None = None) -> str:
+        """Queues a dry run of all that can be restored on the target, or with `dry_run_id` the restore of `item_ids`
+        as that dry run found them. Returns the run id; raises Refused. Locked: of two presses only one gets through."""
+        with self._starting_restore:
+            target = self.targets[target_id]
+            needs_dry_run = Refused(Message(code="restore_needs_dry_run"))
+            dry = None
+            if dry_run_id is not None:
+                dry = self.history.get(dry_run_id)
+                if (dry is None or (dry.kind, dry.trigger, dry.item_id) != ("restore", "dry_run", target_id)
+                        or dry.status == "running"):
+                    raise needs_dry_run
+            if any(r.item_id == target_id for r in list(self.runner.restores.values())):
+                raise Refused(Message(code="target_busy", params={"target": target.name}))
+            if dry is None:
+                rows = [r for r in restorable(self, target) if r.message is None]
+            else:
+                rows = [r for r in dry.restore if r.item_id in (item_ids or []) and r.status in ("success", "warning")]
+                # a restore that was started from this dry run is a newer record: one dry run, at most one restore
+                if self.history.newest_restore(target_id).id != dry_run_id or len(rows) != len(set(item_ids or [])):
+                    raise needs_dry_run
+                # shortcut: counts every archive item's staging at once though each is removed before the next, upgrade if
+                # this refuses restores that would fit
+                if error := space_error([x for r in rows for x in r.space]):
+                    raise Refused(error)
+            if not rows:
+                raise needs_dry_run
+            # what the dry run found goes: a restore that is cancelled while it waits must not show items as restored
+            found = {"status", "message", "create", "replace", "files", "bytes", "space", "copy_started"}
+            now = self.clock()
+            run = RunDetail(id=f"restore-{now:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:4]}", item_id=target_id, kind="restore",
+                            trigger="manual" if dry else "dry_run", status="running", started=now, dry_run_id=dry_run_id,
+                            restore=[RestoreItem(**r.model_dump(exclude=found)) for r in rows])
+            self.runner.request_restore(run)
+            return run.id
 
     def half_restored(self, item: Item) -> str | None:
         """The folder that an unfinished restore of this item, or of one whose folder is the same, above or below it,

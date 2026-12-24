@@ -233,6 +233,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/targets/{target_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restore Items */
+        get: operations["restore_items_api_v1_targets__target_id__restore_get"];
+        put?: never;
+        /** Start Restore */
+        post: operations["start_restore_api_v1_targets__target_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/targets/{target_id}/restore/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Dry Run */
+        post: operations["restore_dry_run_api_v1_targets__target_id__restore_dry_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/browse": {
         parameters: {
             query?: never;
@@ -727,12 +762,94 @@ export interface components {
             /** Eta S */
             eta_s: number;
         };
+        /**
+         * RestoreItem
+         * @description One item of a restore or its dry run, with what was found for it.
+         */
+        RestoreItem: {
+            /** Item Id */
+            item_id: string;
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+            /** Archive */
+            archive: boolean;
+            /** Ticked */
+            ticked: boolean;
+            /** Backup At */
+            backup_at?: string | null;
+            last_run?: components["schemas"]["RunSummary"] | null;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: components["schemas"]["Message"][];
+            message?: components["schemas"]["Message"] | null;
+            /** Status */
+            status?: ("success" | "warning" | "failure" | "running") | null;
+            /** Create */
+            create?: number | null;
+            /** Replace */
+            replace?: number | null;
+            /** Files */
+            files?: number | null;
+            /** Bytes */
+            bytes?: number | null;
+            /**
+             * Space
+             * @default []
+             */
+            space: components["schemas"]["RestoreSpace"][];
+            /**
+             * Copy Started
+             * @default false
+             */
+            copy_started: boolean;
+        };
+        /**
+         * RestoreSpace
+         * @description What a restore of one item needs in one folder; `fs` tells which folders share their free bytes.
+         */
+        RestoreSpace: {
+            /**
+             * Folder
+             * @enum {string}
+             */
+            folder: "destination" | "undo" | "staging";
+            /** Path */
+            path: string;
+            /** Fs */
+            fs: number;
+            /** Need */
+            need: number;
+            /** Free */
+            free: number;
+        };
+        /** RestoreStart */
+        RestoreStart: {
+            /** Dry Run Id */
+            dry_run_id: string;
+            /** Item Ids */
+            item_ids: string[];
+        };
+        /** RestoreStarted */
+        RestoreStarted: {
+            /** Run Id */
+            run_id: string;
+        };
         /** RunDetail */
         RunDetail: {
             /** Id */
             id: string;
             /** Item Id */
             item_id: string;
+            /**
+             * Kind
+             * @default backup
+             * @enum {string}
+             */
+            kind: "backup" | "restore";
             /**
              * Trigger
              * @enum {string}
@@ -768,6 +885,17 @@ export interface components {
              * @default []
              */
             steps: components["schemas"]["StepResult"][];
+            /**
+             * Restore
+             * @default []
+             */
+            restore: components["schemas"]["RestoreItem"][];
+            /** Dry Run Id */
+            dry_run_id?: string | null;
+            /** Undo */
+            undo?: string | null;
+            /** Undo Bytes */
+            undo_bytes?: number | null;
         };
         /** RunPage */
         RunPage: {
@@ -779,6 +907,8 @@ export interface components {
             counts: {
                 [key: string]: number;
             };
+            /** Restorable */
+            restorable: string[];
         };
         /** RunSummary */
         RunSummary: {
@@ -786,6 +916,12 @@ export interface components {
             id: string;
             /** Item Id */
             item_id: string;
+            /**
+             * Kind
+             * @default backup
+             * @enum {string}
+             */
+            kind: "backup" | "restore";
             /**
              * Trigger
              * @enum {string}
@@ -887,7 +1023,9 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace") | null;
+            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace" | "compare" | "list" | "extract" | "copy") | null;
+            /** Item Id */
+            item_id?: string | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**
@@ -911,7 +1049,9 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace") | null;
+            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace" | "compare" | "list" | "extract" | "copy") | null;
+            /** Item Id */
+            item_id?: string | null;
             title: components["schemas"]["Message"];
             why?: components["schemas"]["Message"] | null;
             /**
@@ -1660,6 +1800,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TargetTest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_items_api_v1_targets__target_id__restore_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_restore_api_v1_targets__target_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_dry_run_api_v1_targets__target_id__restore_dry_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreStarted"];
                 };
             };
             /** @description Validation Error */

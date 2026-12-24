@@ -93,7 +93,7 @@
   "log_level": "info"
  },
  "config": {
-  "path": "C:\\Temp\\tmpxbh682t5\\homebackup.yaml",
+  "path": "C:\\Temp\\tmpi_lw4crn\\homebackup.yaml",
   "valid": true,
   "items": 5,
   "targets": 3,
@@ -192,6 +192,7 @@
     "n": 1,
     "origin": "core",
     "role": "mount",
+    "item_id": null,
     "title": {
      "code": "step_mount",
      "params": {}
@@ -205,9 +206,9 @@
      "-t",
      "cifs",
      "-o",
-     "credentials=C:\\Temp\\tmpxbh682t5\\secrets\\tg3.cred,rw",
+     "credentials=C:\\Temp\\tmpi_lw4crn\\secrets\\tg3.cred,rw",
      "//nas.local/backup",
-     "C:/Temp/tmpxbh682t5/mnt/tg3"
+     "C:/Temp/tmpi_lw4crn/mnt/tg3"
     ],
     "skipped": false,
     "capture": null,
@@ -217,6 +218,7 @@
     "n": 2,
     "origin": "core",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_df",
      "params": {}
@@ -229,7 +231,7 @@
      "df",
      "--output=avail",
      "-B1",
-     "C:/Temp/tmpxbh682t5/mnt/tg3"
+     "C:/Temp/tmpi_lw4crn/mnt/tg3"
     ],
     "skipped": false,
     "capture": null,
@@ -239,6 +241,7 @@
     "n": 3,
     "origin": "rsync",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_copy",
      "params": {}
@@ -258,7 +261,7 @@
      "--stats",
      "--mkpath",
      "/homeassistant/",
-     "C:/Temp/tmpxbh682t5/mnt/tg3/homeassistant/"
+     "C:/Temp/tmpi_lw4crn/mnt/tg3/homeassistant/"
     ],
     "skipped": false,
     "capture": null,
@@ -268,6 +271,7 @@
     "n": 4,
     "origin": "core",
     "role": "umount",
+    "item_id": null,
     "title": {
      "code": "step_umount",
      "params": {}
@@ -278,7 +282,7 @@
     },
     "argv": [
      "umount",
-     "C:/Temp/tmpxbh682t5/mnt/tg3"
+     "C:/Temp/tmpi_lw4crn/mnt/tg3"
     ],
     "skipped": false,
     "capture": null,
@@ -303,6 +307,7 @@
     "n": 1,
     "origin": "core",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_find",
      "params": {}
@@ -324,6 +329,7 @@
     "n": 2,
     "origin": "core",
     "role": "mount",
+    "item_id": null,
     "title": {
      "code": "step_mount",
      "params": {}
@@ -339,7 +345,7 @@
      "-o",
      "rw,noatime",
      "{device}",
-     "C:/Temp/tmpxbh682t5/mnt/tg1"
+     "C:/Temp/tmpi_lw4crn/mnt/tg1"
     ],
     "skipped": false,
     "capture": null,
@@ -349,6 +355,7 @@
     "n": 3,
     "origin": "core",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_df",
      "params": {}
@@ -361,7 +368,7 @@
      "df",
      "--output=avail",
      "-B1",
-     "C:/Temp/tmpxbh682t5/mnt/tg1"
+     "C:/Temp/tmpi_lw4crn/mnt/tg1"
     ],
     "skipped": false,
     "capture": null,
@@ -371,6 +378,7 @@
     "n": 4,
     "origin": "immich",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_immich_dumps",
      "params": {}
@@ -391,7 +399,7 @@
      "--stats",
      "--mkpath",
      "/media/immich/backups/",
-     "C:/Temp/tmpxbh682t5/mnt/tg1/immich-recent/backups/"
+     "C:/Temp/tmpi_lw4crn/mnt/tg1/immich-recent/backups/"
     ],
     "skipped": false,
     "capture": null,
@@ -401,6 +409,7 @@
     "n": 5,
     "origin": "immich",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_immich_profile",
      "params": {}
@@ -422,7 +431,7 @@
      "--mkpath",
      "--ignore-missing-args",
      "/media/immich/profile/",
-     "C:/Temp/tmpxbh682t5/mnt/tg1/immich-recent/profile/"
+     "C:/Temp/tmpi_lw4crn/mnt/tg1/immich-recent/profile/"
     ],
     "skipped": false,
     "capture": null,
@@ -432,6 +441,7 @@
     "n": 6,
     "origin": "immich",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_immich_list",
      "params": {
@@ -477,6 +487,7 @@
     "n": 7,
     "origin": "immich",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_immich_recent",
      "params": {}
@@ -501,7 +512,7 @@
      "--files-from",
      "{file:recent}",
      "/media/immich/",
-     "C:/Temp/tmpxbh682t5/mnt/tg1/immich-recent/"
+     "C:/Temp/tmpi_lw4crn/mnt/tg1/immich-recent/"
     ],
     "skipped": false,
     "capture": null,
@@ -511,6 +522,7 @@
     "n": 8,
     "origin": "core",
     "role": "umount",
+    "item_id": null,
     "title": {
      "code": "step_umount",
      "params": {}
@@ -521,7 +533,7 @@
     },
     "argv": [
      "umount",
-     "C:/Temp/tmpxbh682t5/mnt/tg1"
+     "C:/Temp/tmpi_lw4crn/mnt/tg1"
     ],
     "skipped": false,
     "capture": null,
@@ -540,14 +552,15 @@
   "error": null,
   "notes": []
  },
- "runs/it5-20261110140901-ec58": {
+ "runs/it5-20261110140900-0515": {
   "run": {
-   "id": "it5-20261110140901-ec58",
+   "id": "it5-20261110140900-0515",
    "item_id": "it5",
+   "kind": "backup",
    "trigger": "manual",
    "status": "success",
-   "started": "2026-11-10T14:09:01.407000+01:00",
-   "ended": "2026-11-10T14:09:01.500000+01:00",
+   "started": "2026-11-10T14:09:00.547000+01:00",
+   "ended": "2026-11-10T14:09:00.594000+01:00",
    "files": 1204,
    "bytes": 48962627174,
    "source_bytes": null,
@@ -560,6 +573,7 @@
      "n": 1,
      "origin": "core",
      "role": "mount",
+     "item_id": null,
      "title": {
       "code": "step_mount",
       "params": {}
@@ -573,9 +587,9 @@
       "-t",
       "cifs",
       "-o",
-      "credentials=C:\\Temp\\tmpxbh682t5\\secrets\\tg3.cred,rw",
+      "credentials=C:\\Temp\\tmpi_lw4crn\\secrets\\tg3.cred,rw",
       "//nas.local/backup",
-      "C:/Temp/tmpxbh682t5/mnt/tg3"
+      "C:/Temp/tmpi_lw4crn/mnt/tg3"
      ],
      "skipped": false,
      "capture": null,
@@ -588,6 +602,7 @@
      "n": 2,
      "origin": "core",
      "role": null,
+     "item_id": null,
      "title": {
       "code": "step_df",
       "params": {}
@@ -600,7 +615,7 @@
       "df",
       "--output=avail",
       "-B1",
-      "C:/Temp/tmpxbh682t5/mnt/tg3"
+      "C:/Temp/tmpi_lw4crn/mnt/tg3"
      ],
      "skipped": false,
      "capture": null,
@@ -616,6 +631,7 @@
      "n": 3,
      "origin": "rsync",
      "role": null,
+     "item_id": null,
      "title": {
       "code": "step_copy",
       "params": {}
@@ -635,7 +651,7 @@
       "--stats",
       "--mkpath",
       "/homeassistant/",
-      "C:/Temp/tmpxbh682t5/mnt/tg3/homeassistant/"
+      "C:/Temp/tmpi_lw4crn/mnt/tg3/homeassistant/"
      ],
      "skipped": false,
      "capture": null,
@@ -653,6 +669,7 @@
      "n": 4,
      "origin": "core",
      "role": "umount",
+     "item_id": null,
      "title": {
       "code": "step_umount",
       "params": {}
@@ -663,7 +680,7 @@
      },
      "argv": [
       "umount",
-      "C:/Temp/tmpxbh682t5/mnt/tg3"
+      "C:/Temp/tmpi_lw4crn/mnt/tg3"
      ],
      "skipped": false,
      "capture": null,
@@ -672,91 +689,95 @@
      "duration_s": 0.0,
      "output": []
     }
-   ]
+   ],
+   "restore": [],
+   "dry_run_id": null,
+   "undo": null,
+   "undo_bytes": null
   },
   "log": [
    {
-    "t": "2026-11-10T14:09:01.422000+01:00",
+    "t": "2026-11-10T14:09:00.562000+01:00",
     "level": "INFO",
     "msg": "Run started \u00b7 manual \u00b7 ha-config"
    },
    {
-    "t": "2026-11-10T14:09:01.453000+01:00",
+    "t": "2026-11-10T14:09:00.578000+01:00",
     "level": "CMD",
-    "msg": "mount -t cifs -o credentials=C:\\Temp\\tmpxbh682t5\\secrets\\tg3.cred,rw //nas.local/backup C:/Temp/tmpxbh682t5/mnt/tg3"
+    "msg": "mount -t cifs -o credentials=C:\\Temp\\tmpi_lw4crn\\secrets\\tg3.cred,rw //nas.local/backup C:/Temp/tmpi_lw4crn/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:01.453000+01:00",
+    "t": "2026-11-10T14:09:00.578000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:01.453000+01:00",
+    "t": "2026-11-10T14:09:00.578000+01:00",
     "level": "CMD",
-    "msg": "df --output=avail -B1 C:/Temp/tmpxbh682t5/mnt/tg3"
+    "msg": "df --output=avail -B1 C:/Temp/tmpi_lw4crn/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:01.453000+01:00",
+    "t": "2026-11-10T14:09:00.578000+01:00",
     "level": "INFO",
     "msg": "Avail"
    },
    {
-    "t": "2026-11-10T14:09:01.453000+01:00",
+    "t": "2026-11-10T14:09:00.578000+01:00",
     "level": "INFO",
     "msg": "442381631488"
    },
    {
-    "t": "2026-11-10T14:09:01.469000+01:00",
+    "t": "2026-11-10T14:09:00.578000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:01.469000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "CMD",
-    "msg": "rsync -rt --no-perms --no-owner --no-group --info=progress2 --outbuf=L --stats --mkpath /homeassistant/ C:/Temp/tmpxbh682t5/mnt/tg3/homeassistant/"
+    "msg": "rsync -rt --no-perms --no-owner --no-group --info=progress2 --outbuf=L --stats --mkpath /homeassistant/ C:/Temp/tmpi_lw4crn/mnt/tg3/homeassistant/"
    },
    {
-    "t": "2026-11-10T14:09:01.469000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "INFO",
     "msg": "Number of regular files transferred: 1,204"
    },
    {
-    "t": "2026-11-10T14:09:01.469000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "INFO",
     "msg": "Total file size: 195,850,508,696 bytes"
    },
    {
-    "t": "2026-11-10T14:09:01.469000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "INFO",
     "msg": "Total transferred file size: 48,962,627,174 bytes"
    },
    {
-    "t": "2026-11-10T14:09:01.485000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "INFO",
     "msg": "Number of deleted files: 0"
    },
    {
-    "t": "2026-11-10T14:09:01.485000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:01.485000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "CMD",
-    "msg": "umount C:/Temp/tmpxbh682t5/mnt/tg3"
+    "msg": "umount C:/Temp/tmpi_lw4crn/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:01.485000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:01.500000+01:00",
+    "t": "2026-11-10T14:09:00.594000+01:00",
     "level": "INFO",
     "msg": "Result: success"
    },
    {
-    "t": "2026-11-10T14:09:01.532000+01:00",
+    "t": "2026-11-10T14:09:00.609000+01:00",
     "level": "INFO",
     "msg": "Hook script.backup_ok called"
    }
@@ -766,6 +787,7 @@
   "run": {
    "id": "it1-202611080400",
    "item_id": "it1",
+   "kind": "backup",
    "trigger": "scheduled",
    "status": "failure",
    "started": "2026-11-08T04:00:00+01:00",
@@ -783,7 +805,11 @@
      "label": "HB-ARCHIVE"
     }
    },
-   "steps": []
+   "steps": [],
+   "restore": [],
+   "dry_run_id": null,
+   "undo": null,
+   "undo_bytes": null
   },
   "log": []
  },
@@ -933,6 +959,7 @@
     "n": 1,
     "origin": "core",
     "role": "mount",
+    "item_id": null,
     "title": {
      "code": "step_mount",
      "params": {}
@@ -946,9 +973,9 @@
      "-t",
      "cifs",
      "-o",
-     "credentials=C:\\Temp\\tmpxbh682t5\\secrets\\tg3.cred,rw",
+     "credentials=C:\\Temp\\tmpi_lw4crn\\secrets\\tg3.cred,rw",
      "//nas.local/backup",
-     "C:/Temp/tmpxbh682t5/mnt/tg3"
+     "C:/Temp/tmpi_lw4crn/mnt/tg3"
     ],
     "skipped": false,
     "capture": null,
@@ -958,6 +985,7 @@
     "n": 2,
     "origin": "core",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_df",
      "params": {}
@@ -970,7 +998,7 @@
      "df",
      "--output=avail",
      "-B1",
-     "C:/Temp/tmpxbh682t5/mnt/tg3"
+     "C:/Temp/tmpi_lw4crn/mnt/tg3"
     ],
     "skipped": false,
     "capture": null,
@@ -980,6 +1008,7 @@
     "n": 3,
     "origin": "rsync",
     "role": null,
+    "item_id": null,
     "title": {
      "code": "step_copy",
      "params": {}
@@ -999,7 +1028,7 @@
      "--stats",
      "--mkpath",
      "/homeassistant/",
-     "C:/Temp/tmpxbh682t5/mnt/tg3/homeassistant/"
+     "C:/Temp/tmpi_lw4crn/mnt/tg3/homeassistant/"
     ],
     "skipped": false,
     "capture": null,
@@ -1009,6 +1038,7 @@
     "n": 4,
     "origin": "core",
     "role": "umount",
+    "item_id": null,
     "title": {
      "code": "step_umount",
      "params": {}
@@ -1019,7 +1049,7 @@
     },
     "argv": [
      "umount",
-     "C:/Temp/tmpxbh682t5/mnt/tg3"
+     "C:/Temp/tmpi_lw4crn/mnt/tg3"
     ],
     "skipped": false,
     "capture": null,
@@ -1044,14 +1074,14 @@
   "device": "/dev/sda2",
   "free_bytes": 442381631488
  },
- "_manual_run_id": "it5-20261110140901-ec58",
+ "_manual_run_id": "it5-20261110140900-0515",
  "status": {
-  "now": "2026-11-10T14:09:07.187000+01:00",
+  "now": "2026-11-10T14:09:06.438000+01:00",
   "time_zone": "Europe/Brussels",
   "queue": [],
   "running": [
    {
-    "run_id": "it2-20261110140900-292f",
+    "run_id": "it2-20261110140900-f5df",
     "percent": 5.0,
     "bytes_done": 2448131358,
     "bytes_total": 48962627160,
@@ -1066,6 +1096,7 @@
     "last_run": {
      "id": "it1-202611080400",
      "item_id": "it1",
+     "kind": "backup",
      "trigger": "scheduled",
      "status": "failure",
      "started": "2026-11-08T04:00:00+01:00",
@@ -1112,6 +1143,7 @@
    "last_run": {
     "id": "it1-202611080400",
     "item_id": "it1",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "failure",
     "started": "2026-11-08T04:00:00+01:00",
@@ -1176,11 +1208,12 @@
    },
    "next_run": "2026-11-11T14:00:00+01:00",
    "last_run": {
-    "id": "it2-20261110140900-292f",
+    "id": "it2-20261110140900-f5df",
     "item_id": "it2",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "running",
-    "started": "2026-11-10T14:09:00.984000+01:00",
+    "started": "2026-11-10T14:09:00.328000+01:00",
     "ended": null,
     "files": null,
     "bytes": null,
@@ -1238,6 +1271,7 @@
    "last_run": {
     "id": "it3-202611010500",
     "item_id": "it3",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "warning",
     "started": "2026-11-01T05:00:00+01:00",
@@ -1304,6 +1338,7 @@
    "last_run": {
     "id": "it4-202611100300",
     "item_id": "it4",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-10T03:00:00+01:00",
@@ -1359,6 +1394,7 @@
    "last_run": {
     "id": "it5-202611100130",
     "item_id": "it5",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-10T01:30:00+01:00",
@@ -1399,11 +1435,12 @@
  "runs?limit=12": {
   "runs": [
    {
-    "id": "it2-20261110140900-292f",
+    "id": "it2-20261110140900-f5df",
     "item_id": "it2",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "running",
-    "started": "2026-11-10T14:09:00.984000+01:00",
+    "started": "2026-11-10T14:09:00.328000+01:00",
     "ended": null,
     "files": null,
     "bytes": null,
@@ -1416,6 +1453,7 @@
    {
     "id": "it4-202611100300",
     "item_id": "it4",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-10T03:00:00+01:00",
@@ -1431,6 +1469,7 @@
    {
     "id": "it5-202611100130",
     "item_id": "it5",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-10T01:30:00+01:00",
@@ -1446,6 +1485,7 @@
    {
     "id": "it2-202611091400",
     "item_id": "it2",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-09T14:00:00+01:00",
@@ -1461,6 +1501,7 @@
    {
     "id": "it4-202611090300",
     "item_id": "it4",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-09T03:00:00+01:00",
@@ -1476,6 +1517,7 @@
    {
     "id": "it5-202611090130",
     "item_id": "it5",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-09T01:30:00+01:00",
@@ -1491,6 +1533,7 @@
    {
     "id": "it2-202611081400",
     "item_id": "it2",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-08T14:00:00+01:00",
@@ -1506,6 +1549,7 @@
    {
     "id": "it1-202611080400",
     "item_id": "it1",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "failure",
     "started": "2026-11-08T04:00:00+01:00",
@@ -1527,6 +1571,7 @@
    {
     "id": "it4-202611080300",
     "item_id": "it4",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-08T03:00:00+01:00",
@@ -1542,6 +1587,7 @@
    {
     "id": "it5-202611080130",
     "item_id": "it5",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-08T01:30:00+01:00",
@@ -1557,6 +1603,7 @@
    {
     "id": "it2-202611071400",
     "item_id": "it2",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-07T14:00:00+01:00",
@@ -1572,6 +1619,7 @@
    {
     "id": "it4-202611070300",
     "item_id": "it4",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "success",
     "started": "2026-11-07T03:00:00+01:00",
@@ -1591,13 +1639,21 @@
    "warning": 4,
    "failure": 2,
    "running": 1
-  }
+  },
+  "restorable": [
+   "it1-202610250400",
+   "it2-202611091400",
+   "it3-202611010500",
+   "it4-202611100300",
+   "it5-202611100130"
+  ]
  },
  "runs?status=failure&limit=12": {
   "runs": [
    {
     "id": "it1-202611080400",
     "item_id": "it1",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "failure",
     "started": "2026-11-08T04:00:00+01:00",
@@ -1619,6 +1675,7 @@
    {
     "id": "it1-202611010400",
     "item_id": "it1",
+    "kind": "backup",
     "trigger": "scheduled",
     "status": "failure",
     "started": "2026-11-01T04:00:00+01:00",
@@ -1644,15 +1701,23 @@
    "warning": 4,
    "failure": 2,
    "running": 1
-  }
+  },
+  "restorable": [
+   "it1-202610250400",
+   "it2-202611091400",
+   "it3-202611010500",
+   "it4-202611100300",
+   "it5-202611100130"
+  ]
  },
- "runs/it2-20261110140900-292f": {
+ "runs/it2-20261110140900-f5df": {
   "run": {
-   "id": "it2-20261110140900-292f",
+   "id": "it2-20261110140900-f5df",
    "item_id": "it2",
+   "kind": "backup",
    "trigger": "scheduled",
    "status": "running",
-   "started": "2026-11-10T14:09:00.984000+01:00",
+   "started": "2026-11-10T14:09:00.328000+01:00",
    "ended": null,
    "files": null,
    "bytes": null,
@@ -1666,6 +1731,7 @@
      "n": 1,
      "origin": "core",
      "role": "mount",
+     "item_id": null,
      "title": {
       "code": "step_mount",
       "params": {}
@@ -1679,9 +1745,9 @@
       "-t",
       "cifs",
       "-o",
-      "credentials=C:\\Temp\\tmp7wualnoy\\secrets\\tg3.cred,rw",
+      "credentials=C:\\Temp\\tmpyh6dfs3f\\secrets\\tg3.cred,rw",
       "//nas.local/backup",
-      "C:/Temp/tmp7wualnoy/mnt/tg3"
+      "C:/Temp/tmpyh6dfs3f/mnt/tg3"
      ],
      "skipped": false,
      "capture": null,
@@ -1694,6 +1760,7 @@
      "n": 2,
      "origin": "core",
      "role": null,
+     "item_id": null,
      "title": {
       "code": "step_df",
       "params": {}
@@ -1706,7 +1773,7 @@
       "df",
       "--output=avail",
       "-B1",
-      "C:/Temp/tmp7wualnoy/mnt/tg3"
+      "C:/Temp/tmpyh6dfs3f/mnt/tg3"
      ],
      "skipped": false,
      "capture": null,
@@ -1722,6 +1789,7 @@
      "n": 3,
      "origin": "rsync",
      "role": null,
+     "item_id": null,
      "title": {
       "code": "step_copy",
       "params": {}
@@ -1741,7 +1809,7 @@
       "--stats",
       "--mkpath",
       "/media/music/",
-      "C:/Temp/tmp7wualnoy/mnt/tg3/music/"
+      "C:/Temp/tmpyh6dfs3f/mnt/tg3/music/"
      ],
      "skipped": false,
      "capture": null,
@@ -1754,6 +1822,7 @@
      "n": 4,
      "origin": "core",
      "role": "umount",
+     "item_id": null,
      "title": {
       "code": "step_umount",
       "params": {}
@@ -1764,7 +1833,7 @@
      },
      "argv": [
       "umount",
-      "C:/Temp/tmp7wualnoy/mnt/tg3"
+      "C:/Temp/tmpyh6dfs3f/mnt/tg3"
      ],
      "skipped": false,
      "capture": null,
@@ -1773,50 +1842,54 @@
      "duration_s": null,
      "output": []
     }
-   ]
+   ],
+   "restore": [],
+   "dry_run_id": null,
+   "undo": null,
+   "undo_bytes": null
   },
   "log": [
    {
-    "t": "2026-11-10T14:09:01.015000+01:00",
+    "t": "2026-11-10T14:09:00.344000+01:00",
     "level": "INFO",
     "msg": "Run started \u00b7 scheduled \u00b7 music-to-nas"
    },
    {
-    "t": "2026-11-10T14:09:01.031000+01:00",
+    "t": "2026-11-10T14:09:00.360000+01:00",
     "level": "CMD",
-    "msg": "mount -t cifs -o credentials=C:\\Temp\\tmp7wualnoy\\secrets\\tg3.cred,rw //nas.local/backup C:/Temp/tmp7wualnoy/mnt/tg3"
+    "msg": "mount -t cifs -o credentials=C:\\Temp\\tmpyh6dfs3f\\secrets\\tg3.cred,rw //nas.local/backup C:/Temp/tmpyh6dfs3f/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:01.046000+01:00",
+    "t": "2026-11-10T14:09:00.360000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:01.046000+01:00",
+    "t": "2026-11-10T14:09:00.360000+01:00",
     "level": "CMD",
-    "msg": "df --output=avail -B1 C:/Temp/tmp7wualnoy/mnt/tg3"
+    "msg": "df --output=avail -B1 C:/Temp/tmpyh6dfs3f/mnt/tg3"
    },
    {
-    "t": "2026-11-10T14:09:01.046000+01:00",
+    "t": "2026-11-10T14:09:00.360000+01:00",
     "level": "INFO",
     "msg": "Avail"
    },
    {
-    "t": "2026-11-10T14:09:01.062000+01:00",
+    "t": "2026-11-10T14:09:00.360000+01:00",
     "level": "INFO",
     "msg": "442381631488"
    },
    {
-    "t": "2026-11-10T14:09:01.062000+01:00",
+    "t": "2026-11-10T14:09:00.360000+01:00",
     "level": "INFO",
     "msg": "exit 0 \u00b7 0.0 s"
    },
    {
-    "t": "2026-11-10T14:09:01.062000+01:00",
+    "t": "2026-11-10T14:09:00.360000+01:00",
     "level": "CMD",
-    "msg": "rsync -rt --no-perms --no-owner --no-group --info=progress2 --outbuf=L --stats --mkpath /media/music/ C:/Temp/tmp7wualnoy/mnt/tg3/music/"
+    "msg": "rsync -rt --no-perms --no-owner --no-group --info=progress2 --outbuf=L --stats --mkpath /media/music/ C:/Temp/tmpyh6dfs3f/mnt/tg3/music/"
    }
   ]
  },
- "_running_run_id": "it2-20261110140900-292f"
+ "_running_run_id": "it2-20261110140900-f5df"
 }
