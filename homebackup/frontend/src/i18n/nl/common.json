@@ -89,7 +89,7 @@
     "restore_note_recent": "Dit item kopieert telkens alleen recente bestanden, dus de back-up bevat misschien niet je hele bibliotheek.",
     "restore_note_owners": "Het doel bewaart geen eigenaars en rechten, dus teruggezette bestanden kunnen andere krijgen.",
     "restore_note_creates": "De map {{path}} bestaat niet meer: het terugzetten maakt ze aan.",
-    "restore_note_delete": "Verwijderen op het doel staat aan: een back-up die loopt voor dit teruggezet is, wist op het doel wat in de bron ontbreekt.",
+    "restore_note_delete": "Verwijderen op het doel staat aan: een back-up die loopt voordat dit is teruggezet, wist op het doel wat in de bron ontbreekt.",
     "why_mount_ro": "Koppelt het doel alleen-lezen: terugzetten schrijft nooit in de back-up.",
     "step_compare": "{{item}} vergelijken",
     "why_compare": "Toont wat nieuw zou zijn en wat vervangen zou worden. Er wordt niets geschreven.",

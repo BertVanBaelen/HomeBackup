@@ -120,6 +120,9 @@ test('after the dry run: counts, free space, warnings, and a hold that posts exa
   expect(screen.getByText(/also files you changed after the backup/)).toBeInTheDocument()
   expect(screen.getByText(/nothing is deleted/)).toBeInTheDocument()
   expect(screen.getByText(/scheduled backups pause/)).toBeInTheDocument()
+  expect(screen.getByText('Press and hold the button to restore.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Restore 2 items' }))
+    .toHaveAccessibleDescription(/Press and hold.*also files you changed/)
 
   expect(screen.getByRole('button', { name: 'Restore 2 items' })).toBeEnabled()
   await userEvent.click(box('immich'))
@@ -142,6 +145,47 @@ test('a refused start shows why, in the language of the page', async () => {
   await dryRun()
   await hold(await screen.findByRole('button', { name: 'Restore 2 items' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('nas-backup is being used by a backup or a restore')
+  // nothing claims a start the server refused, and the button can be tried again
+  expect(screen.queryByText(/Restore started/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Starting restore…/ })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Restore 2 items' }, { timeout: 3000 })).not.toHaveAttribute('aria-disabled')
+}, 10_000)
+
+test('while the start is on its way, nothing can be sent twice and the answer is not lost', async () => {
+  mocks()
+  const served = fetch
+  let answer = () => {}
+  const posted = vi.fn()
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') posted(url)
+    if (init?.method === 'POST' && url === 'api/v1/targets/tg3/restore') await new Promise<void>((r) => { answer = r })
+    return served(url, init)
+  })
+  show()
+  await screen.findByRole('list', { name: 'Items' })
+  await dryRun()
+  await hold(await screen.findByRole('button', { name: 'Restore 2 items' }))
+  // the hold button re-arms by itself, long before a slow server answers
+  const again = await screen.findByRole('button', { name: 'Restore 2 items' }, { timeout: 3000 })
+  expect(again).toHaveAttribute('aria-disabled', 'true')
+  await hold(again)
+  await userEvent.click(screen.getByRole('button', { name: 'Dry run again' }))
+  expect(posted.mock.calls).toEqual([['api/v1/targets/tg3/restore/dry-run'], ['api/v1/targets/tg3/restore']])
+  act(() => answer())
+  await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/runs/r2'))
+}, 15_000)
+
+test('"Dry run again" takes the confirm away until the new dry run is in', async () => {
+  mocks()
+  show()
+  await screen.findByRole('list', { name: 'Items' })
+  await dryRun()
+  await screen.findByRole('button', { name: 'Restore 2 items' })
+  mocks({ 'POST targets/tg3/restore/dry-run': { run_id: 'r9' },
+    'runs/r9': { run: run({ id: 'r9', status: 'running', ended: null }), log: [] } })
+  await userEvent.click(screen.getByRole('button', { name: 'Dry run again' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Restore \d/ })).not.toBeInTheDocument())
+  expect(screen.getByRole('status')).toHaveTextContent('Dry run in progress')
 })
 
 test('closing and opening again needs a new dry run', async () => {

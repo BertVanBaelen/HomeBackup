@@ -166,7 +166,7 @@ describe('a restore', () => {
     expect(within(photos).getByText('rsync failed with exit code 11')).toBeInTheDocument()
     expect(within(later).getByText('Not started')).toBeInTheDocument()
     expect(screen.getByText('Replaced files are kept in /config/restore-undo/restore-1 (4 KB) until you remove that folder yourself.')).toBeInTheDocument()
-    expect(screen.getByText(/Scheduled backups of the items that did not fully succeed are paused/)).toBeInTheDocument()
+    expect(screen.getByText(/Scheduled backups of the items that did not fully succeed stay paused until a later/)).toBeInTheDocument()
     expect(screen.queryByText('Deleted on target')).not.toBeInTheDocument()
     expect(screen.queryByText(/Mirror is|rsync · full|Compressed/)).not.toBeInTheDocument()
     expect(screen.getByText(/· Restore$/)).toBeInTheDocument()
@@ -175,13 +175,26 @@ describe('a restore', () => {
   test('a dry run is not said to hold anything, and keeps nothing', async () => {
     show({ trigger: 'dry_run', undo: null, undo_bytes: null })
     expect(await screen.findByText(/· Restore, dry run$/)).toBeInTheDocument()
-    expect(screen.queryByText(/are paused/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/stay paused/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Replaced files are kept/)).not.toBeInTheDocument()
+  })
+
+  test('an item whose copy a restart cut off is not called "Not started"', async () => {
+    show({ message: { code: 'interrupted', params: {} }, restore: [row('photos', { status: null, copy_started: true })] })
+    expect(await screen.findByText('Interrupted: may be incomplete')).toBeInTheDocument()
+    expect(screen.queryByText('Not started')).not.toBeInTheDocument()
+    expect(screen.getByText(/stay paused/)).toBeInTheDocument()
+  })
+
+  test('a copy that is still going is not called interrupted', async () => {
+    show({ status: 'running', ended: null, restore: [row('photos', { status: null, copy_started: true })] })
+    expect(await screen.findByRole('list', { name: 'Items' })).toBeInTheDocument()
+    expect(screen.queryByText(/Interrupted|Not started/)).not.toBeInTheDocument()
   })
 
   test('nothing is held when no copy began', async () => {
     show({ restore: [row('docs', { status: 'failure', message: { code: 'restore_stale', params: {} } })] })
     expect(await screen.findByText(/Do a new dry run/)).toBeInTheDocument()
-    expect(screen.queryByText(/are paused/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/stay paused/)).not.toBeInTheDocument()
   })
 })

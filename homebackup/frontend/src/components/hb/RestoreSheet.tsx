@@ -46,11 +46,18 @@ function Dialog({ target, open, onClose, itemId }: Props) {
   const any = items.some((i) => !i.message)
   const confirmable = !!done && items.some(tickable)
   const error = list.error ?? dryRun.error ?? poll.error ?? start.error
+  // pending until the answer is in: a second start would drop the first one's navigation
+  const busy = running || start.isPending
+  const warnId = useId()
+  const hintId = useId()
 
   const footer = (
     <div className="flex flex-col gap-2">
       {confirmable && (
-        <p className="m-0 text-[13px] text-soft">{t('restore.warning')} {t('restore.hold_note')}</p>
+        <div className="flex flex-col gap-1 text-[13px] text-soft">
+          <p id={warnId} className="m-0">{t('restore.warning')} {t('restore.hold_note')}</p>
+          <p id={hintId} className="m-0 font-semibold">{t('restore.hold_hint')}</p>
+        </div>
       )}
       <p role="status" className="m-0 font-semibold text-soft">
         {running ? (dry?.message?.code === 'restore_waiting' ? msg(dry.message) : t('restore.dry_running'))
@@ -61,15 +68,16 @@ function Dialog({ target, open, onClose, itemId }: Props) {
         <button type="button" onClick={onClose} className={`${pill} border-0 bg-transparent text-soft`}>{t('restore.close')}</button>
         {any && (
           // aria-disabled, not disabled: the button keeps the keyboard focus while the dry run goes
-          <button type="button" aria-disabled={running || undefined}
-            onClick={() => { if (!running) { start.reset(); dryRun.mutate(target.id) } }}
-            className={cn(dryId ? quiet : `${pill} border-0 bg-brand px-6 text-white`, running && 'opacity-60')}>
+          <button type="button" aria-disabled={busy || undefined}
+            onClick={() => { if (!busy) { start.reset(); dryRun.mutate(target.id) } }}
+            className={cn(dryId ? quiet : `${pill} border-0 bg-brand px-6 text-white`, busy && 'opacity-60')}>
             {t(running ? 'restore.dry_running' : dryId ? 'restore.dry_again' : 'restore.dry_run')}
           </button>
         )}
         {confirmable && (
           <HoldConfirm variant="orange" icon={ArchiveRestore} label={t('restore.confirm', { count: ids.length })}
-            completeLabel={t('restore.started')} disabled={!ids.length} className="px-5"
+            completeLabel={t('restore.starting')} disabled={!ids.length} className={cn('px-5', start.isPending && 'opacity-60')}
+            aria-disabled={start.isPending || undefined} aria-describedby={`${hintId} ${warnId}`}
             onConfirm={() => start.mutate({ targetId: target.id, dry_run_id: dryId!, item_ids: ids },
               { onSuccess: ({ run_id }) => { onClose(); void navigate(`/runs/${run_id}`) } })} />
         )}

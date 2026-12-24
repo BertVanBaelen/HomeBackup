@@ -20,18 +20,20 @@
     "dry_done": "Dry run finished: {{result}}.",
     "none": "None of these items can be restored now.",
     "warning": "Files that differ are replaced, also files you changed after the backup. The replaced versions go to the undo folder; nothing is deleted.",
-    "hold_note": "If an item does not fully succeed, its scheduled backups pause until you start one yourself or restore it again.",
+    "hold_note": "If an item does not fully succeed, its scheduled backups pause until a backup you start yourself or a new restore of it succeeds.",
+    "hold_hint": "Press and hold the button to restore.",
     "confirm_one": "Restore {{count}} item",
     "confirm_other": "Restore {{count}} items",
-    "started": "Restore started",
+    "starting": "Starting restore…",
     "close": "Close",
     "kind": "Restore",
     "kind_dry": "Restore, dry run",
     "only_newest": "Only the newest good run of an item can be restored: the backup holds the latest state.",
     "run_title": "Restore: {{name}}",
     "not_started": "Not started",
+    "interrupted": "Interrupted: may be incomplete",
     "undo": "Replaced files are kept in {{path}} ({{size}}) until you remove that folder yourself.",
     "undo_no_size": "Replaced files are kept in {{path}} until you remove that folder yourself.",
-    "held": "Scheduled backups of the items that did not fully succeed are paused until you start one yourself or restore them again."
+    "held": "Scheduled backups of the items that did not fully succeed stay paused until a later backup you start yourself, or a later restore of them, succeeds."
   }
 }

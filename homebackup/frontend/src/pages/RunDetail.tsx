@@ -152,8 +152,11 @@ function Restored({ run }: { run: Run }) {
           <li key={r.item_id} className="flex flex-col gap-1 border-t border-line py-3 first:border-t-0 first:pt-0">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-semibold [overflow-wrap:anywhere]">{r.name}</span>
-              {r.status ? <StatusPill status={r.status} />
-                : !running && <span className="text-[13px] text-faint">{t('restore.not_started')}</span>}
+              {r.status ? <StatusPill status={r.status} /> : !running && (
+                r.copy_started // the restart cut its copy off
+                  ? <span className="text-[13px] font-semibold text-warn">{t('restore.interrupted')}</span>
+                  : <span className="text-[13px] text-faint">{t('restore.not_started')}</span>
+              )}
             </span>
             {restoreCounts(r) && <span className="text-soft">{restoreCounts(r)}</span>}
             {r.message && <span className="text-soft [overflow-wrap:anywhere]">{msg(r.message)}</span>}
