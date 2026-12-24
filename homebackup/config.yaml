@@ -1,5 +1,5 @@
 name: HomeBackup
-version: "0.7.0"
+version: "0.8.0"
 slug: homebackup
 description: Back up Home Assistant, Immich and media to USB drives and network shares with rsync.
 url: https://github.com/BertVanBaelen/HomeBackup
@@ -10,13 +10,14 @@ init: false
 ingress: true
 panel_icon: mdi:backup-restore
 panel_title: HomeBackup
-# Read-only sources, plus the add-on's own config folder (homebackup.yaml, user types) at /config
+# The sources are writable only for Restore (DOCS.md, "Restore guide"): a backup never writes to them.
+# Plus the add-on's own config folder (homebackup.yaml, user types, restore-undo/) at /config
 map:
   - addon_config:rw
-  - homeassistant_config:ro
-  - backup:ro
-  - media:ro
-  - share:ro
+  - homeassistant_config:rw
+  - backup:rw
+  - media:rw
+  - share:rw
 homeassistant_api: true
 # Mounting USB drives and SMB/NFS shares needs these (see DOCS.md, "Why the add-on needs privileges")
 full_access: true

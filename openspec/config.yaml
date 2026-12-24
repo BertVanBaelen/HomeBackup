@@ -6,7 +6,7 @@ context: |
   Stack: Python 3.12 backend (FastAPI), React + TypeScript + Vite frontend, Tailwind + shadcn/ui with the Kokonut UI registry.
   UI source of truth: the HomeBackup UI design canvas (Dashboard, Item editor, Plan preview, Run details, History, Targets, Settings, Logo).
   Theme follows HA light/dark; UI ships in English and Dutch.
-  Commands are executed as argument lists, never through a shell; allowed programs: mount, umount, blkid, df, rsync, find. Sources are read-only.
+  Commands are executed as argument lists, never through a shell; allowed programs: mount, umount, blkid, df, rsync, find. HomeBackup only writes to a source during a restore that you confirm.
   Nothing leaves the HA host: no telemetry, no outside requests at runtime (fonts and assets are bundled).
 
 # Project context (optional)

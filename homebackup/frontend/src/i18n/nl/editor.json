@@ -14,7 +14,7 @@
     "type_note": "Dit type staat in <code>{{path}}</code>. De instellingen ervan staan hieronder, de stappen zie je in Plan bekijken.",
     "copy": "Wat kopiëren",
     "source": "Bronmap",
-    "source_hint": "Wordt alleen-lezen geopend. HomeBackup schrijft nooit naar een bron.",
+    "source_hint": "HomeBackup schrijft alleen naar een bron als je iets terugzet en dat bevestigt.",
     "target": "Doel",
     "target_path": "Map op het doel",
     "drive": "USB-schijf, {{fs}}",
@@ -80,7 +80,7 @@
     "cancel": "Annuleren",
     "save": "Opslaan",
     "save_failed": "Opslaan mislukt: {{error}}",
-    "source_hint_immich": "Wordt alleen-lezen geopend. HomeBackup schrijft nooit naar een bron. Kies voor Immich de mediamap (UPLOAD_LOCATION).",
+    "source_hint_immich": "HomeBackup schrijft alleen naar een bron als je iets terugzet en dat bevestigt. Kies voor Immich de mediamap (UPLOAD_LOCATION).",
     "delete_full_only": "Verwijderen op het doel kan alleen in de modus Volledig.",
     "types_empty_body": "Elk item heeft een back-uptype nodig. Vernieuw de types in Instellingen.",
     "to_settings": "Naar Instellingen"

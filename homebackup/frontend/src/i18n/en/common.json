@@ -318,7 +318,7 @@
   "picker": {
     "browse": "Browse",
     "title": "Pick the source folder",
-    "description": "Only the folders Home Assistant shares with HomeBackup are shown. They are read-only.",
+    "description": "Only the folders Home Assistant shares with HomeBackup are shown. HomeBackup only writes to a source during a restore that you confirm.",
     "use": "Use this folder",
     "cancel": "Cancel",
     "selected": "Selected: {{path}}",

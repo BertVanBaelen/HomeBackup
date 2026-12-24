@@ -315,7 +315,7 @@
   "picker": {
     "browse": "Bladeren",
     "title": "Kies de bronmap",
-    "description": "Je ziet alleen de mappen die Home Assistant met HomeBackup deelt. Ze zijn alleen-lezen.",
+    "description": "Je ziet alleen de mappen die Home Assistant met HomeBackup deelt. HomeBackup schrijft alleen naar een bron als je iets terugzet en dat bevestigt.",
     "use": "Deze map gebruiken",
     "cancel": "Annuleren",
     "selected": "Gekozen: {{path}}",

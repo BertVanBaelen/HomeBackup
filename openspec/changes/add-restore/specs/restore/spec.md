@@ -7,7 +7,7 @@ Puts every item's latest backup back where the item reads from, in one guarded a
 ## ADDED Requirements
 
 ### Requirement: Restore is one action on a target
-HomeBackup SHALL offer a Restore action on each target and on each History row. Both SHALL open the same dialog for the row's target. The action SHALL restore every item whose target is that one, copying the item's backed-up data to the item's source folder. It SHALL NOT offer browsing, choosing a path, choosing a destination or choosing an older point.
+HomeBackup SHALL offer a Restore action on each target and on each History row. Both SHALL open the same dialog for the row's target. The dialog SHALL list every item whose target is that one, disabled ones too, and the action SHALL copy the backed-up data of each ticked item to its source folder. It SHALL NOT offer browsing, choosing a path, choosing a destination or choosing an older point.
 
 #### Scenario: From a target
 - **WHEN** a user opens Restore on a target that three items back up to
@@ -25,7 +25,7 @@ Because the backup holds the latest state only, the button on a History row SHAL
 - **THEN** its Restore button is disabled and the reason is shown
 
 ### Requirement: A dry run comes first and writes nothing
-Before any restore, a dry run SHALL show, per item: the files it would create, the files it would replace, the bytes, the free space at the destination, the free space for the undo folder (and for the staging folder of an archive item), and the item's last run result. For an archive item the dry run SHALL show the archive's file count and uncompressed size and SHALL say that the create/replace split is not available. A dry run SHALL NOT write to any destination.
+Before any restore, a dry run SHALL cover every restorable item, ticked or not, and SHALL show per item the files it would create and replace, the bytes, the free space for the destination, the undo folder and any staging folder, and the last run result. For an archive item it SHALL show the archive's file count and uncompressed size and SHALL say that the create/replace split is not available. A dry run SHALL NOT write to any destination.
 
 #### Scenario: Dry run of a mirror item
 - **WHEN** the dry run finishes for a mirror item
@@ -36,11 +36,26 @@ Before any restore, a dry run SHALL show, per item: the files it would create, t
 - **THEN** the dry run shows that result next to the item, and an item that never succeeded is shown as having nothing to restore
 
 ### Requirement: The restore must be confirmed once for everything
-The restore SHALL start only after the user completes the hold-to-confirm for the whole restore, shown after a dry run that did not fail and that is not older than the dialog session.
+The restore SHALL start only after the user completes the hold-to-confirm for the whole restore, shown after a dry run made in the same dialog session. It SHALL accept any non-empty subset of the items whose dry run ended in Success or Warning, and one dry run SHALL start at most one restore. Right before each item is copied, the same compare SHALL run again, so that time spent waiting cannot make the numbers stale.
 
 #### Scenario: No dry run
-- **WHEN** a restore is requested without a successful dry run for the same selection
+- **WHEN** a restore is requested without a finished dry run, or for an item the dry run did not get through
 - **THEN** the request is refused
+
+#### Scenario: Only some items get through
+- **WHEN** one item fails the dry run and two succeed
+- **THEN** the two can be restored
+
+#### Scenario: A backup in between
+- **WHEN** an item was backed up after the dry run, or its target or plan changed
+- **THEN** that item is refused and a new dry run is asked for
+
+### Requirement: An item that cannot be restored safely is refused with its reason
+HomeBackup SHALL refuse, with a readable reason and without writing anything for it, an item of a user type, an item never backed up successfully, an item whose source, folder on the target or Compress changed since its last good backup, and an item copied as a mirror whose folder on the target another item of that target also writes into.
+
+#### Scenario: Item changed
+- **WHEN** an item's folder on the target was changed after its last good backup
+- **THEN** the item is listed with the reason and cannot be ticked
 
 ### Requirement: The HA config folder and Immich start unticked
 Items whose source is under `/homeassistant` and items of the Immich type SHALL be listed in the dry run with the reason and SHALL be unticked by default. The user MAY tick them; that is the only per-item choice.
@@ -65,14 +80,14 @@ A restore SHALL move every file it replaces into an undo folder under the add-on
 - **THEN** the file is still there after the restore
 
 ### Requirement: Space is checked before anything is copied
-A restore SHALL be refused, with a message naming the folder, when the destination, the undo folder or the staging folder would not have the room needed plus a margin (the larger of 1 GiB and 10 %).
+A restore SHALL be refused, with a message naming a folder, when the destination, the undo folder or the staging folder would not have the room needed plus a margin (the larger of 1 GiB and 10 %). The needs of folders on one filesystem SHALL be added up, so that the same free bytes are not counted twice.
 
 #### Scenario: Not enough room
 - **WHEN** the dry run finds less free space than the restore needs
 - **THEN** the dialog says so and offers no confirm button for the affected items
 
 ### Requirement: Backup content is untrusted
-The restore SHALL treat everything on the target as untrusted. It SHALL resolve each item's folder on the mounted target to a real path that stays under the real item folder, SHALL list and read without following links, SHALL mount the target read-only with `ro,nosymfollow,nodev,nosuid,noexec` where the kernel supports them, and SHALL copy symlinks as safe links only (never one that leaves the copied tree).
+The restore SHALL treat everything on the target as untrusted. It SHALL open each item's folder on the mounted target without following links, SHALL list and read without following links, and SHALL copy symlinks as safe links only (never one that leaves the copied tree).
 
 #### Scenario: Planted symlink
 - **WHEN** the backup contains a link `x -> /data`
@@ -82,8 +97,17 @@ The restore SHALL treat everything on the target as untrusted. It SHALL resolve 
 - **WHEN** an item's folder on the target is a symlink
 - **THEN** that item is refused with a readable message and nothing is written for it
 
+Known limit: a share that swaps a folder for a link between HomeBackup's check and the program opening it is not caught, and neither is a source folder that something else swaps for a link at that moment.
+
+### Requirement: The target is mounted read-only
+A restore and its dry run SHALL mount the target read-only, with these options after the target's own: a drive with `ro,noatime,nosymfollow,nodev,nosuid,noexec`, a share with `ro,nodev,nosuid,noexec` (its mount helper may refuse `nosymfollow`).
+
+#### Scenario: The target asks for read-write
+- **WHEN** a target's own mount options hold `rw`
+- **THEN** the restore still mounts it read-only
+
 ### Requirement: A separate restore policy confines every write
-Every restore command SHALL pass `restore_error`, which accepts only an allow-list of options, takes the target's item folder as the only source, and allows only two destinations: the item's own source root (resolved to its real path under the mapped roots) and the undo folder. It SHALL refuse `--delete*`, `--remove-source-files`, `--inplace`, `-e`, `--mkpath` and any option not on the list. The backup policy SHALL be unchanged.
+Every restore command SHALL pass `restore_error`, which accepts only an allow-list of options, takes as the only source the item's folder on the target (for an archive item its staging folder), and allows only two destinations: the item's own source root (resolved to its real path under the mapped roots) and the undo folder. It SHALL refuse `--delete*`, `--remove-source-files`, `--inplace`, `-e`, `--mkpath` and any option not on the list. The backup policy SHALL be unchanged.
 
 #### Scenario: Destination outside the item
 - **WHEN** a restore argv names a destination outside the item's source root and the undo folder
@@ -105,18 +129,47 @@ A restore of a compressed item (from `add-archive-output`) SHALL extract the arc
 - **THEN** extraction does not write outside the staging folder and the item fails with a readable message
 
 ### Requirement: Restore runs through the queue and never disturbs a backup
-A restore SHALL run through the same one-at-a-time queue as backups. It SHALL NOT mount or unmount a target that a running or queued backup uses; if the target is busy the request SHALL wait in the queue or be refused with a clear message.
+A restore and its dry run SHALL run through the same one-at-a-time queue as backups, so that neither mounts or unmounts a target while a backup uses it. A second restore of a target that already has one waiting or running SHALL be refused with a clear message.
 
 #### Scenario: Backup running
 - **WHEN** a backup to the same target is running when Restore is pressed
 - **THEN** the restore does not mount the target until that backup has finished
 
 ### Requirement: A restore is its own kind of record
-A restore SHALL be stored and shown as its own record kind, labelled in History, and SHALL NOT change any item's last success, "needs attention" state, schedule slot, retention pruning, hooks, source preflight, entity state or the target's `min_free_bytes` check.
+A restore SHALL be stored and shown as its own record kind, labelled in History, and SHALL NOT change any item's last success, "needs attention" state, schedule slot, hooks, source preflight, entity state or the target's `min_free_bytes` check. Retention SHALL count backup and restore records apart. The one effect on later backups is the pause described below.
 
 #### Scenario: Bookkeeping untouched
 - **WHEN** a restore succeeds for an item whose last backup was three days ago and overdue
 - **THEN** the item is still shown as overdue, no hook fired, and the scheduled slot still runs
+
+### Requirement: Scheduled backups are held after an unfinished restore
+After a restore that started copying into an item and did not end in Success for it (failure, cancel, warning or restart), a scheduled backup of that item, and of every item whose source equals, contains or lies inside that folder, SHALL fail with `restore_unfinished` before anything is mounted. Manual runs SHALL still run.
+
+#### Scenario: Cancelled halfway
+- **WHEN** a restore is cancelled while it copies an item and that item's schedule comes due
+- **THEN** the scheduled run fails with `restore_unfinished` and the target is not touched
+
+#### Scenario: Restore ends in Warning
+- **WHEN** an item's restore ends in Warning
+- **THEN** its scheduled backups are held until a manual backup run of it ends in Success or Warning, or a restore of it in Success
+
+#### Scenario: Nested source
+- **WHEN** the held folder lies inside another item's source
+- **THEN** that item's scheduled backups are held too, and its own manual run does not lift the hold
+
+### Requirement: Only a good result of the restored item ends the hold
+The hold SHALL end only when the restored item has a backup run of its own that ended in Success or Warning, or a restore that ended in Success. A manual run of an overlapping item SHALL NOT end it. Deleting the restored item SHALL end it for the items around it. Retention SHALL keep the record that decides it.
+
+#### Scenario: Restored item backed up by hand
+- **WHEN** a manual backup of the held item ends in Success or Warning
+- **THEN** its scheduled backups and those of the items around it run again
+
+### Requirement: Delete on the target is warned about, not prevented
+For an item with Delete on the target, the dialog SHALL warn that a backup which runs before the restore removes from the target what is missing in the source. HomeBackup does not prevent it: the next scheduled run can already have emptied the backup before the user restores.
+
+#### Scenario: Delete is on
+- **WHEN** the dialog lists an item with Delete on the target
+- **THEN** it shows the warning
 
 ### Requirement: Results are reported per item
 A restore SHALL end per item as Success, Warning or Failure, using the rsync exit-code mapping, and the whole restore SHALL be as bad as its worst item. A failing item SHALL NOT stop the others. The result SHALL name the undo folder and its size.
@@ -126,7 +179,7 @@ A restore SHALL end per item as Success, Warning or Failure, using the rsync exi
 - **THEN** the other two are still restored and the restore ends as Failure, listing which item failed
 
 ### Requirement: The maps are read-write only for restore, and the promise is reworded
-The source maps SHALL be read-write in the add-on configuration, and backups SHALL still never write to a source: the backup policy and the unchanged `rsync_target_as_source` rule keep refusing it. DOCS, README and the Settings text SHALL say sources are read-only except during an explicit restore.
+The source maps SHALL be read-write in the add-on configuration, and backups SHALL still never write to a source: the backup policy and the unchanged `rsync_target_as_source` rule keep refusing it. DOCS, README and the texts of the item editor, the folder picker and the plan preview SHALL say that HomeBackup only writes to a source during a restore that the user confirms.
 
 #### Scenario: Backup policy unchanged
 - **WHEN** a backup plan names a source as an rsync destination
@@ -138,3 +191,10 @@ DOCS.md SHALL contain a restore guide that works without HomeBackup running: the
 #### Scenario: Reading the guide
 - **WHEN** a user whose Home Assistant is gone reads the guide
 - **THEN** it tells them to restore the Home Assistant backup first and then use HomeBackup, and tells them how to read the copies without it
+
+### Requirement: The guide says what can lose data or is left out
+The guide SHALL say to switch an item off first when files are missing or damaged, and to switch all items off before the target is connected after a Home Assistant backup was restored. It SHALL say which links are not restored, that the undo folder stays until removed, that items of user types are copied by hand and that after a reinstall without history nothing is offered.
+
+#### Scenario: Files are missing
+- **WHEN** a user with missing files reads the guide
+- **THEN** its first advice is to switch the item off before the next backup runs

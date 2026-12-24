@@ -10,7 +10,7 @@
     "preview_text": "Er wordt niets gekoppeld of gekopieerd tot je het uitvoert. Deze lijst komt uit dezelfde code die de back-up uitvoert.",
     "how_title": "Hoe opdrachten lopen",
     "how_text": "Elke opdracht loopt als een lijst argumenten, nooit via een shell. Alleen deze programma's zijn toegestaan:",
-    "how_source": "De bron is alleen-lezen. Er wordt niets naar geschreven, en niets verlaat je Home Assistant.",
+    "how_source": "Deze back-up schrijft niet naar de bron, en niets verlaat je Home Assistant.",
     "origin_title": "Waar de stappen vandaan komen",
     "origin_text": "Het type {{type}} bouwt dit plan. HomeBackup voegt de stappen eromheen toe, voor elk type dezelfde.",
     "origin_text_archive": "Met Comprimeren aan bouwt HomeBackup het hele plan zelf. Het type {{type}} voegt geen stappen toe.",

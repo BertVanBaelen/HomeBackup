@@ -56,6 +56,12 @@ Local environment below: Windows 11, Git Bash, Python 3.14.5 venv (CI uses 3.12)
 | 2026-12-24 | 0.8.0 `add-restore` 1.4: restoring config files under a running HA Core | real Home Assistant | **Not done:** needs a Home Assistant |
 | 2026-12-24 | 0.8.0 `add-restore` 7.4: the real-device restore (Generic item, archive item, Immich copy, a restore queued behind a backup, the disaster guide) | real Home Assistant | **Not done:** needs the owner's Home Assistant and hardware |
 | 2026-12-24 | 0.8.0 restore: the read-only mount options (`ro,noatime,nosymfollow,nodev,nosuid,noexec` on a drive, `ro,nodev,nosuid,noexec` on a share) | real ext4, exFAT and NTFS drives, SMB and NFS shares | **Not done:** needs the hardware and shares |
+| 2026-12-24 | 0.8.0 release (task 8): the whole backend suite and `ruff check`, after the maps became `rw` and the version 0.8.0 | local, Windows venv | 810 passed, 228 skipped (POSIX file-system and real-program tests); ruff: all checks passed. The new `rw` maps test in `test_versions.py` was seen failing before `config.yaml` was changed |
+| 2026-12-24 | 0.8.0 release: the whole backend suite on Linux | local, podman, `localhost/hb-linux-test` (Alpine 3.24.4, amd64; real rsync, GNU tar, zstd; `mount`, `umount`, `blkid` and free space faked) | 1036 passed, none skipped |
+| 2026-12-24 | 0.8.0 release: `npm test -- --run`, `npm run lint`, `npm run build` in `homebackup/frontend` | local, Node 26.13 (CI uses 22) | 125 of 125 tests passed (17 files); lint exit 0 with 6 warnings, no errors; build passed |
+| 2026-12-24 | 0.8.0 release: `gen_api.py` to a temporary file against the committed `openapi.json`; `openspec validate --all --strict` | local | Byte-identical; 12 of 12 valid |
+| 2026-12-24 | 0.8.0 downgrade: a restore record written by 0.8.0 read by 0.7.0's `models.py` and `history.py` (from `main`) | local, Windows venv; the two code trees run one after the other on one `history.db` | The History query and the run detail load; new fields are ignored and restore-only step roles are saved as none. A record left `running` is marked interrupted by 0.7.0 and saved without its restore details. The 0.7.0 add-on itself was not started on it |
+| 2026-12-24 | 0.8.0 CI (backend, frontend, accessibility matrix, `api-types`, add-on linter, image build) and `npm run a11y` over the Restore dialog, History and Run details | GitHub, local | **Not run:** the branch is not pushed, and the accessibility matrix and `npm run api:types` cannot run here; `schema.ts` was edited by hand |
 
 ## Notes
 
