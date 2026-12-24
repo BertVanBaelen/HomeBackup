@@ -36,7 +36,7 @@ class Job:
     row: RestoreItem
     root: str  # the real source root
     rel: str  # the item's folder below it
-    seen: RestoreItem | None  # what the dry run found, when this is the restore after it
+    seen: RestoreItem | None  # what the dry run found; None only in a dry run
 
 
 def _ready(s, run: RunDetail) -> tuple[Plan | None, dict[str, Job]]:
@@ -56,14 +56,14 @@ def _ready(s, run: RunDetail) -> tuple[Plan | None, dict[str, Job]]:
                 row.message = plan.error
             except BadPath:
                 row.message = Message(code="source_resolves_outside_roots", params={"source": item.source})
+        seen = next((r for r in dry.restore if r.item_id == row.item_id), None) if dry else None
         if row.message is None and not dry_run and (
-                dry is None or around(plan.steps) != around(dry.steps)
+                seen is None or seen.status not in ("success", "warning") or around(plan.steps) != around(dry.steps)
                 or s.history.for_item(item.id, 1, real=True)[0].started > dry.started):
             row.message = STALE
         if row.message:
             row.status = "failure"
         else:
-            seen = next((r for r in dry.restore if r.item_id == item.id), None) if dry else None
             jobs[item.id] = Job(item, row, root.as_posix(), rel, seen)
     return restore_plan(s, target, [j.item for j in jobs.values()], run.id, dry_run) if jobs else None, jobs
 
@@ -138,18 +138,23 @@ async def _item(runner: Runner, run: RunDetail, job: Job, steps: list[tuple[str,
             await off(_check_source, mp, item)
         raw = None
         if role == "extract":
-            if job.seen and job.seen.bytes is not None:  # a full /data would hurt Home Assistant itself
-                rows = await off(spaces, s, dest, undo.as_posix(), staging.as_posix(), job.seen.bytes, 0,
-                                 job.seen.files or 0)
-                if error := space_error([r for r in rows if r.folder == "staging"]):
-                    raise Refused(error)
+            # a full /data would hurt Home Assistant itself
+            # shortcut: trusts the size the dry run read; a share that swaps in a larger archive since then fills staging
+            # until tar fails and staging is removed, upgrade by listing the archive again right before the extract
+            rows = await off(spaces, s, dest, undo.as_posix(), staging.as_posix(), job.seen.bytes, 0, job.seen.files)
+            if error := space_error([r for r in rows if r.folder == "staging"]):
+                raise Refused(error)
             staging.mkdir(mode=0o700)
         elif role == "copy":
             config = s.cfg.path.parent
             await off(_make_folder, config.as_posix(), undo.relative_to(config).as_posix())
             run.undo = undo.parent.as_posix()
+            # shortcut: a source folder swapped for a link between this look and rsync's own open is not caught, upgrade
+            # when rsync can be given an open folder
             await off(_make_folder, job.root, job.rel)
-            s.history.save(run)  # before the copy: a crash halfway must not lose where the replaced files are
+            row.copy_started = True
+            # before the copy: a crash halfway must not lose where the replaced files are, nor that the source changed
+            s.history.save(run)
         else:
             raw = staging.parent / f"{staging.name}.{role}"
         code, lines = await runner._step(run, st, st.argv, log, None if raw is None else str(raw))
@@ -202,7 +207,7 @@ async def execute(runner: Runner, run: RunDetail) -> RunDetail:
         run.started, run.message = s.clock(), None  # not the request: "a backup ran after the dry run" counts from here
         for r in run.restore:  # may still hold what the dry run found
             r.status = r.message = r.create = r.replace = r.files = r.bytes = None
-            r.space = []
+            r.space, r.copy_started = [], False
         s.history.save(run)
         log("INFO", f"Restore started · {run.trigger} · {len(run.restore)} items")
         plan, jobs = await off(_ready, s, run)

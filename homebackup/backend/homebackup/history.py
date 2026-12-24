@@ -82,6 +82,21 @@ class History:
                                    "order by ts desc limit 1", (target_id,)).fetchone()
             return RunSummary.model_validate_json(row[0]) if row else None
 
+    def unfinished_restore(self, item_id: str) -> str | None:
+        """The id of the restore that left the item's source half restored: the newest one whose copy began for this
+        item, on any target, if it did not end well and no good real backup was made since."""
+        with self.lock:
+            row = self.con.execute(
+                f"""select runs.id, ts, coalesce(json_extract(r.value, '$.status'), '') in ('success', 'warning')
+                    from runs, json_each(data, '$.restore') r where not {_BACKUP}
+                      and json_extract(r.value, '$.item_id') = ? and json_extract(r.value, '$.copy_started')
+                    order by ts desc limit 1""", (item_id,)).fetchone()
+            if row is None or row[2]:
+                return None
+            good = self.con.execute(f"select 1 from runs where item_id = ? and {_BACKUP} and {_NOT_DRY} and {_GOOD} "
+                                    "and ts > ? limit 1", (item_id, row[1])).fetchone()
+            return None if good else row[0]
+
     def mark_interrupted(self):
         """Runs left 'running' by a restart did not finish."""
         with self.lock:
@@ -110,9 +125,11 @@ class History:
     # --- retention -----------------------------------------------------------------------
     def prune(self, keep_runs: int, keep_days: int, now: datetime, live: Iterable[str]) -> list[str]:
         """Removes runs past either limit (backups and restores counted apart), except a run that is still running and,
-        for each item in `live`, its newest real and newest good backup (what Home Assistant and Needs attention show):
-        a deleted item's runs age out."""
+        for each item in `live`, its newest real and newest good backup (what Home Assistant and Needs attention show)
+        and the unfinished restore that holds its scheduled backups: a deleted item's runs age out."""
         with self.lock:
+            live = list(live)
+            holding = [r for r in map(self.unfinished_restore, live) if r]
             cutoff = (now - timedelta(days=keep_days)).timestamp()
             doomed = [r[0] for r in self.con.execute(
                 f"""select id from (select id, item_id, ts, status, trigger, {_BACKUP} as backup,
@@ -122,9 +139,10 @@ class History:
                        row_number() over (partition by item_id, {_BACKUP}, trigger != 'dry_run' and {_GOOD}
                                           order by ts desc) as good_n from runs)
                    where status != 'running' and (n > ? or ts < ?)
+                     and id not in (select value from json_each(?))
                      and not (backup and item_id in (select value from json_each(?))
                               and trigger != 'dry_run' and (real_n = 1 or ({_GOOD} and good_n = 1)))""",
-                (keep_runs, cutoff, json.dumps(list(live)))).fetchall()]
+                (keep_runs, cutoff, json.dumps(holding), json.dumps(live))).fetchall()]
             for run_id in doomed:
                 self.con.execute("delete from runs where id = ?", (run_id,))
                 (self.logs / f"{run_id}.log").unlink(missing_ok=True)

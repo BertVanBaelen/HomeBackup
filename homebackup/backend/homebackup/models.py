@@ -127,6 +127,7 @@ class RestoreItem(BaseModel):
     files: int | None = None
     bytes: int | None = None
     space: list[RestoreSpace] = []
+    copy_started: bool = False  # its source may have changed: see History.unfinished_restore
 
 
 class RunDetail(RunSummary):

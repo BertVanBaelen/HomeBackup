@@ -316,9 +316,8 @@ def others_go_on(s, r, code, item_id="b"):
     assert sorted(copied(s)) == ["a", "c"] and kinds(s)[-1] == "umount"
 
 
-@pytest.mark.parametrize("when", ["before", "after the dry run"])
-def test_a_missing_folder_on_the_target(s, when):
-    dry = dry_run(s, "a", "b", "c") if when != "before" else None
+def test_a_missing_folder_on_the_target(s):
+    dry = dry_run(s, "a", "b", "c")
     on_target(s, "b").rmdir()
     before = tree(source(s, "b"))
     r = real(s, "a", "b", "c", dry=dry)
@@ -332,12 +331,16 @@ def test_a_folder_on_the_target_that_is_a_link(s, tmp_path, parent):
     if parent:
         change(s, "b", target_path="deep/b")
         backed_up(s, "b")
+        (s.mount_root / TG / "deep" / "b").mkdir(parents=True)
+    dry = dry_run(s, "a", "b", "c")
+    if parent:
+        shutil.rmtree(s.mount_root / TG / "deep")
         (tmp_path / "out" / "b").mkdir(parents=True)
         (s.mount_root / TG / "deep").symlink_to(tmp_path / "out")
     else:
         on_target(s, "b").rmdir()
         on_target(s, "b").symlink_to(tmp_path)
-    others_go_on(s, real(s, "a", "b", "c"), "archive_folder_unsafe")
+    others_go_on(s, real(s, "a", "b", "c", dry=dry), "archive_folder_unsafe")
 
 
 def test_the_folder_is_looked_at_again_right_before_the_copy(s, tmp_path):
@@ -472,6 +475,18 @@ def test_no_dry_run_or_no_target_any_more(s):
     s.cfg.config.targets = []
     s.cfg.config.items = []
     assert codes(real(s, "a", dry=dry)) == {"a": "restore_stale"} and calls(s) == []
+
+
+@pytest.mark.parametrize("seen", ["missing", "failure", None])
+def test_an_item_that_the_dry_run_did_not_approve(s, z, seen):
+    dry = dry_run(s, "a", "z", "c")
+    if seen == "missing":
+        del dry.restore[1]
+    else:
+        dry.restore[1].status = seen
+    s.history.save(dry)
+    others_go_on(s, real(s, "a", "z", "c", dry=dry), "restore_stale", "z")
+    assert "extract" not in kinds(s)
 
 
 def test_an_edited_item(s):
@@ -672,6 +687,133 @@ def test_a_restart_ends_a_running_and_a_waiting_restore(s, tmp_path):
         assert (again.history.get(r.id).status, again.history.get(r.id).message.code) == ("failure", "interrupted")
     assert not again.runner.queue and not again.runner.busy() and not (again.data_dir / "tmp").exists()
     assert (Path(again.history.get(running.id).undo) / "old").read_text() == "old"
+
+
+# --- the hold on scheduled backups after an unfinished restore -------------------------------------------------------
+def backup(s, item_id, trigger="scheduled") -> RunDetail:
+    s.exec.on_call = None
+    s.exec.calls.clear()
+    return asyncio.run(s.runner.execute(item_id, trigger))
+
+
+def failed_copy(s, *ids, item_id="a", **kw):
+    dry = dry_run(s, *ids)
+    on(s, "copy", item_id, lambda argv: 11)
+    return real(s, *ids, dry=dry)
+
+
+def is_held(s, item_id):
+    r = backup(s, item_id)
+    if r.message is None:
+        assert r.status == "success"
+        return False
+    assert r.status == "failure" and r.message == Message(code="restore_unfinished", params={"source": f"/share/{item_id}"})
+    assert calls(s) == [] and s.history.get(r.id).status == "failure"  # not even mounted, and in History
+    return True
+
+
+def test_a_scheduled_backup_is_held_after_a_failed_copy(s):
+    failed_copy(s, "a", "b")
+    assert is_held(s, "a") and is_held(s, "a")  # a held run does not lift it
+    assert not is_held(s, "b") and not is_held(s, "c")  # restored, and not in the restore
+
+
+def test_a_held_backup_calls_the_failure_hook(s, monkeypatch):
+    called = []
+    monkeypatch.setattr(s, "call_script", lambda script, variables: called.append((script, variables["message"])))
+    s.cfg.config.settings.hook_failure = "script.x"
+    failed_copy(s, "a")
+    assert is_held(s, "a") and called == [("script.x", "restore_unfinished")]
+
+
+def test_held_after_a_cancel_during_the_copy(s):
+    dry = dry_run(s, "a", "b", "c")
+
+    async def body():
+        inside, _ = hold(s, lambda a: is_copy(a) and a[-1].endswith("/b/"))
+        r = record(s, "a", "b", "c", dry=dry)
+        s.runner.request_restore(r)
+        await inside.wait()
+        s.runner.cancel(r.id)
+        await until(lambda: not s.runner.busy())
+
+    fake = s.exec
+    asyncio.run(with_worker(s, body))
+    s.exec = fake
+    assert [is_held(s, i) for i in "abc"] == [False, True, False]
+
+
+def test_held_after_a_restart_during_the_copy(s, tmp_path):
+    dry, left = dry_run(s, "a", "b"), []
+    # what is in the database while the copy runs is all that a crash leaves
+    on(s, "copy", "a", lambda argv: left.extend(s.history.con.execute("select * from runs where status = 'running'")))
+    real(s, "a", "b", dry=dry)
+    s.history.con.execute("insert or replace into runs values (?, ?, ?, ?, ?, ?)", left[0])
+    s.history.con.commit()
+    s.cfg.save()
+    again = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
+    assert is_held(again, "a") and not is_held(again, "b")
+
+
+@pytest.mark.parametrize("what", ["list", "extract", "compare", "undo"])
+def test_not_held_after_a_failure_before_the_copy(s, z, what):
+    dry = dry_run(s, "z")
+    if what == "undo":
+        undo_root(s).write_text("in the way")
+    on(s, what, "z", lambda argv: 12)
+    r = dry_run(s, "z") if what == "list" else real(s, "z", dry=dry)
+    assert statuses(r) == ["failure"] and copied(s) == []
+    assert not is_held(s, "z")
+
+
+def test_a_failure_before_the_copy_does_not_lift_an_older_hold(s):
+    failed_copy(s, "a")
+    dry = dry_run(s, "a")
+    on(s, "compare", "a", lambda argv: 12)
+    real(s, "a", dry=dry)
+    assert is_held(s, "a")
+
+
+def test_a_later_successful_restore_lifts_the_hold(s):
+    failed_copy(s, "a")
+    s.exec.on_call = None
+    assert real(s, "a").status == "success" and not is_held(s, "a")
+
+
+@pytest.mark.parametrize("exit_code, lifted", [(0, True), (24, True), (11, False)])
+def test_a_manual_backup_runs_and_lifts_the_hold_when_it_is_good(s, exit_code, lifted):
+    failed_copy(s, "a")
+    s.exec.exit_codes["rsync"] = exit_code
+    assert backup(s, "a", "dry_run").message is None or exit_code
+    assert "rsync" in [a[0] for a in calls(s)]
+    s.exec.exit_codes.clear()
+    assert is_held(s, "a")  # a dry run says nothing
+    s.exec.exit_codes["rsync"] = exit_code
+    backup(s, "a", "manual")
+    assert "rsync" in [a[0] for a in calls(s)]
+    s.exec.exit_codes.clear()
+    assert is_held(s, "a") is not lifted
+
+
+def test_the_restore_that_holds_an_item_is_never_pruned(s):
+    held = failed_copy(s, "a")
+    s.cfg.config.settings.keep_runs = 1
+    for _ in range(2):
+        s.exec.on_call = None
+        real(s, "b")
+        assert is_held(s, "a")
+    later = s.clock() + timedelta(days=400)
+    s.history.prune(1, 90, later, s.items)
+    assert s.history.get(held.id) and is_held(s, "a")
+    backup(s, "a", "manual")  # lifts it
+    s.history.prune(1, 90, later, s.items)
+    assert s.history.get(held.id) is None and not is_held(s, "a")
+
+
+def test_an_item_moved_to_another_target_stays_held(s):
+    failed_copy(s, "a")
+    change(s, "a", target_id="tg1")
+    assert is_held(s, "a")
 
 
 # --- bookkeeping -----------------------------------------------------------------------------------------------------
