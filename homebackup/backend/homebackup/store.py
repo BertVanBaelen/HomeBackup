@@ -530,7 +530,7 @@ class Store:
                 last = self.history.newest(v.id)  # exists: the last good run is finished and real
                 attention.append(Attention(item_id=v.id, days_since_success=(now - v.last_success).days, last_run=last))
         r = self.runner
-        return Status(now=now, time_zone=self.tz, queue=[i for i, _ in r.queue],
+        return Status(now=now, time_zone=self.tz, queue=[i for i, trigger in r.queue if trigger != "restore"],
                       running=[r.progress] if r.current and r.progress else [], attention=attention)
 
     def backup_types(self) -> list[BackupType]:
