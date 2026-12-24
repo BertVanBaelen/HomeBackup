@@ -93,6 +93,7 @@
     "restore_note_owners": "The target does not keep owners and permissions, so restored files may get different ones.",
     "restore_note_creates": "The folder {{path}} does not exist any more: the restore creates it.",
     "restore_note_delete": "Deleting on the target is on: a backup that runs before this is restored removes from the target what is missing in the source.",
+    "restore_note_old_files": "Deleting on the target is off, so the backup can still hold files you deleted, moved or renamed since earlier backups: the restore brings those back too.",
     "why_mount_ro": "Mounts the target read-only: a restore never writes to the backup.",
     "step_compare": "Compare {{item}}",
     "why_compare": "Lists what would be new and what would be replaced. Nothing is written.",

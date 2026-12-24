@@ -228,21 +228,26 @@ def test_a_user_type_that_writes_into_the_folder(s):
 def test_the_ha_config_folder_starts_unticked(s, source, ticked):
     add(s, source=source)
     assert rows(s)["d"].ticked is ticked
-    assert notes(s) == ([] if ticked else ["restore_note_ha"])
+    assert notes(s) == ([] if ticked else ["restore_note_ha"]) + ["restore_note_old_files"]
 
 
 @pytest.mark.parametrize("mode, expected", [("full", ["restore_note_immich"]), ("recent", ["restore_note_immich",
                                             "restore_note_recent"]), (None, ["restore_note_immich", "restore_note_recent"])])
 def test_immich_starts_unticked(s, mode, expected):
     add(s, type="immich", source="/media/immich", immich_mode=mode)
-    assert not rows(s)["d"].ticked and notes(s) == expected
+    assert not rows(s)["d"].ticked and notes(s) == [*expected, "restore_note_old_files"]
 
 
 def test_notes_on_owners_and_delete(s):
     add(s, "x", target_id="tg3", delete=True)
     add(s, "z", target_id="tg3", compress=True)
     assert notes(s, "x", "tg3") == ["restore_note_owners", "restore_note_delete"]
-    assert notes(s, "z", "tg3") == []
+    assert notes(s, "z", "tg3") == []  # an archive holds one moment: no older files in it
+
+
+def test_with_delete_off_the_backup_can_bring_old_files_back(s):
+    add(s, target_id="tg3")
+    assert notes(s, "d", "tg3") == ["restore_note_owners", "restore_note_old_files"]
 
 
 def test_backup_at_is_the_good_run_and_last_run_the_newest_real_one(s):

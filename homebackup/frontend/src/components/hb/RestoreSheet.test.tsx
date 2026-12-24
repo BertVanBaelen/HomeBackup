@@ -21,7 +21,7 @@ const item = (item_id: string, over: Partial<RestoreItem> = {}): RestoreItem => 
 })
 const note = (code: string) => ({ code, params: {} })
 const LIST = [
-  item('docs'),
+  item('docs', { notes: [note('restore_note_old_files')] }),
   item('ha', { source: '/homeassistant', ticked: false, notes: [note('restore_note_ha')], last_run: last('failure') }),
   item('immich', { source: '/media/immich', ticked: false, notes: [note('restore_note_immich')] }),
   item('own', { ticked: false, message: { code: 'restore_by_hand', params: { type: 'mine' } } }),
@@ -81,6 +81,7 @@ test('before the dry run: ticks, notes, reasons and one main action', async () =
   expect(box('zip')).toBeChecked()
   expect(box('ha')).not.toBeChecked()
   expect(box('immich')).not.toBeChecked()
+  expect(within(entry('docs')).getByText(/files you deleted, moved or renamed/)).toBeInTheDocument()
   expect(within(entry('ha')).getByText(/Home Assistant's own configuration/)).toBeInTheDocument()
   expect(within(entry('immich')).getByText(/database restore is the last step/)).toBeInTheDocument()
   expect(within(entry('own')).queryByRole('checkbox')).not.toBeInTheDocument()

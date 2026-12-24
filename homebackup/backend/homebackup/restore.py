@@ -86,6 +86,8 @@ def _notes(store, target: Target, item: Item) -> list[Message]:
         notes.append(Message(code="restore_note_creates", params={"path": item.source}))
     if item.delete:  # its next scheduled run deletes on the target what is missing in the source
         notes.append(Message(code="restore_note_delete"))
+    elif not item.compress:  # what the source lost since earlier backups is still on the target
+        notes.append(Message(code="restore_note_old_files"))
     return notes
 
 
