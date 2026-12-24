@@ -84,7 +84,7 @@ Goal: one Restore button, on a target or a History row, that copies all items ba
 - In place, for every item: dry-run summary, hold-to-confirm, undo folder, nothing deleted; needs read-write maps (DR5). The HA config folder and Immich are listed but start unticked (DR6). Browsing and per-path restore come later.
 - The written disaster-recovery guide (L0) is part of this version and may land earlier.
 - Built as `add-restore`, with the design defaults for DR5 (read-write maps), DR7 (the undo folder is kept until removed) and DR8 (items of user types are restored by hand); the product owner has not formally confirmed them.
-- Added while building: scheduled backups are paused after a restore that started copying and did not end in success, so a half-restored folder does not overwrite the good copy.
+- Added while building: scheduled backups are paused after a confirmed restore that did not end in success, so an incomplete folder does not overwrite the good copy.
 - Still open for 0.8.0: everything on a real Home Assistant (`add-restore` 1.1 to 1.4 and 7.4: the undo folder across filesystems, `backup_exclude`, the `rw` maps on update, restoring under a running Core, the read-only mounts on real drives and shares), a CI run on this branch and the accessibility matrix over the changed pages. See `docs/VERIFICATION.md`.
 
 ## Phase 9: Cloud targets (0.9.0)

@@ -142,8 +142,8 @@ function Restored({ run }: { run: Run }) {
   const { t } = useTranslation()
   const rows = run.restore ?? []
   const running = run.status === 'running'
-  // only a copy that started and did not fully succeed holds the scheduled backups
-  const held = !running && run.trigger !== 'dry_run' && rows.some((r) => r.copy_started && r.status !== 'success')
+  // an item that was not reached is held too: its source is still incomplete
+  const held = !running && run.trigger !== 'dry_run' && rows.some((r) => r.status !== 'success')
   return (
     <section aria-labelledby="run-items" className="flex flex-col gap-3 rounded-2xl border border-line bg-panel px-6 py-5">
       <h2 id="run-items" className="m-0 font-heading text-lg font-semibold">{t('restore.items')}</h2>

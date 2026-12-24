@@ -143,11 +143,15 @@ A restore SHALL be stored and shown as its own record kind, labelled in History,
 - **THEN** the item is still shown as overdue, no hook fired, and the scheduled slot still runs
 
 ### Requirement: Scheduled backups are held after an unfinished restore
-After a restore that started copying into an item and did not end in Success for it (failure, cancel, warning or restart), a scheduled backup of that item, and of every item whose source equals, contains or lies inside that folder, SHALL fail with `restore_unfinished` before anything is mounted. Manual runs SHALL still run.
+After a confirmed restore that did not end in Success for an item (failure, cancel, warning or restart), whether or not copying into it had started, a scheduled backup of that item, and of every item whose source equals, contains or lies inside its folder, SHALL fail with `restore_unfinished` before anything is mounted. Manual runs SHALL still run.
 
 #### Scenario: Cancelled halfway
 - **WHEN** a restore is cancelled while it copies an item and that item's schedule comes due
 - **THEN** the scheduled run fails with `restore_unfinished` and the target is not touched
+
+#### Scenario: Item not reached
+- **WHEN** a restore is cancelled, or fails, before it starts copying an item (also while the restore still waits in the queue)
+- **THEN** that item's scheduled backups are held in the same way
 
 #### Scenario: Restore ends in Warning
 - **WHEN** an item's restore ends in Warning

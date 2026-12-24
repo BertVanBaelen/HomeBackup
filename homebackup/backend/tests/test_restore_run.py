@@ -14,6 +14,7 @@ from helpers import backed_up
 
 from homebackup import restore, restore_run, runner
 from homebackup.models import Item, Message, RestoreItem, RunDetail
+from homebackup.scheduler import Scheduler
 from homebackup.store import Store
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX file semantics")
@@ -740,7 +741,7 @@ def test_held_after_a_cancel_during_the_copy(s):
     fake = s.exec
     asyncio.run(with_worker(s, body))
     s.exec = fake
-    assert [is_held(s, i) for i in "abc"] == [False, True, False]
+    assert [is_held(s, i) for i in "abc"] == [False, True, True]  # c was never reached: its source is as incomplete
 
 
 def test_held_after_a_restart_during_the_copy(s, tmp_path):
@@ -752,18 +753,61 @@ def test_held_after_a_restart_during_the_copy(s, tmp_path):
     s.history.con.commit()
     s.cfg.save()
     again = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
-    assert is_held(again, "a") and not is_held(again, "b")
+    assert is_held(again, "a") and is_held(again, "b")
 
 
-@pytest.mark.parametrize("what", ["list", "extract", "compare", "undo"])
-def test_not_held_after_a_failure_before_the_copy(s, z, what):
+@pytest.mark.parametrize("what", ["extract", "compare", "undo"])
+def test_held_after_a_failure_before_the_copy(s, z, what):
     dry = dry_run(s, "z")
     if what == "undo":
         undo_root(s).write_text("in the way")
     on(s, what, "z", lambda argv: 12)
-    r = dry_run(s, "z") if what == "list" else real(s, "z", dry=dry)
-    assert statuses(r) == ["failure"] and copied(s) == []
-    assert not is_held(s, "z")
+    assert statuses(real(s, "z", dry=dry)) == ["failure"] and copied(s) == []
+    assert is_held(s, "z")
+
+
+def test_a_failed_dry_run_does_not_hold(s, z):
+    on(s, "list", "z", lambda argv: 12)
+    assert statuses(dry_run(s, "z")) == ["failure"] and not is_held(s, "z")
+
+
+def test_held_after_a_failed_mount(s):
+    dry = dry_run(s, "a")
+    s.exec.exit_codes["mount"] = 32
+    assert statuses(real(s, "a", dry=dry)) == [None]
+    s.exec.exit_codes.clear()
+    assert is_held(s, "a")
+
+
+def test_a_restore_cancelled_while_it_waits_holds_its_items_and_those_around_them(s):
+    family(s)
+    r = record(s, "a", "b", dry=dry_run(s, "a", "b"))
+    r.restore[0].source = "/share/top/a"
+    s.runner.request_restore(r)
+    s.runner.cancel(r.id)
+    assert [is_held(s, i, "top/a") for i in ("a", "parent", "child", "same")] == [True] * 4
+    assert is_held(s, "b") and not is_held(s, "c") and not is_held(s, "sibling")
+
+
+def test_a_slot_that_comes_due_during_a_cancelled_restore_does_not_run(s):
+    dry, scheduler = dry_run(s, "a", "b", "c"), Scheduler(s)
+
+    async def body():
+        inside, _ = hold(s, is_copy)
+        run_id = s.start_restore(TG, dry.id, list("abc"))
+        await inside.wait()
+        await scheduler.tick()
+        assert not s.runner.queue  # due, but busy in the restore
+        s.runner.cancel(run_id)
+        await until(lambda: not s.runner.busy())
+        calls(s).clear()
+        await scheduler.tick()
+        assert [trigger for _, trigger in s.runner.queue] == ["scheduled"] * 3
+        await until(lambda: not s.runner.busy())
+
+    asyncio.run(with_worker(s, body))
+    assert [s.history.newest(i).message.code for i in "abc"] == ["restore_unfinished"] * 3
+    assert not {"mount", "rsync"} & {a[0] for a in calls(s)}
 
 
 def test_a_failure_before_the_copy_does_not_lift_an_older_hold(s):

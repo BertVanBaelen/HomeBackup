@@ -192,9 +192,21 @@ describe('a restore', () => {
     expect(screen.queryByText(/Interrupted|Not started/)).not.toBeInTheDocument()
   })
 
-  test('nothing is held when no copy began', async () => {
+  test('an item that failed before its copy is held', async () => {
     show({ restore: [row('docs', { status: 'failure', message: { code: 'restore_stale', params: {} } })] })
     expect(await screen.findByText(/Do a new dry run/)).toBeInTheDocument()
+    expect(screen.getByText(/stay paused/)).toBeInTheDocument()
+  })
+
+  test('an item that was never reached is held', async () => {
+    show({ message: { code: 'cancelled', params: {} }, restore: [row('docs', { status: null })] })
+    expect(await screen.findByText('Not started')).toBeInTheDocument()
+    expect(screen.getByText(/stay paused/)).toBeInTheDocument()
+  })
+
+  test('nothing is held when every item succeeded', async () => {
+    show({ status: 'success', message: null, restore: [row('docs', { status: 'success', copy_started: true })] })
+    expect(await screen.findByRole('list', { name: 'Items' })).toBeInTheDocument()
     expect(screen.queryByText(/stay paused/)).not.toBeInTheDocument()
   })
 })

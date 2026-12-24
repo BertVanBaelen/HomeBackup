@@ -47,7 +47,7 @@ The restore shows in History, and its page has the result per item (the Dashboar
 
 **After a cancel or a restart of the add-on**, files that were already restored stay. A hidden file named `.<name>.<6 characters>` may be left in the source folder; you can delete it.
 
-**Scheduled backups are paused after an unfinished restore.** If a restore started copying into an item and did not end in *Success* (failed, cancelled, warning or restart), scheduled backups of that item fail with *The last restore to … was not complete* (a failed run like any other: your failure script is called). The same goes for every item whose source is that folder, holds it or lies inside it. So a half-restored folder does not overwrite the good copy.
+**Scheduled backups are paused after an unfinished restore.** If a restore that you confirmed did not end in *Success* for an item (failed, cancelled, warning or restart), scheduled backups of that item fail with *The last restore to … was not complete* (a failed run like any other: your failure script is called). The same goes for every item whose source is that folder, holds it or lies inside it. This also holds for an item that the restore had not started on yet, for example when you cancel while it waits: its folder is still incomplete. So an incomplete folder does not overwrite the good copy.
 
 - It ends when the restored item itself has a backup run with Success or Warning, or a restore with Success.
 - **Run now** still works. **Check the folder first:** the run copies it over the backup as it is (and with *Delete on the target* removes what is missing). A manual run of an overlapping item does not end the pause.

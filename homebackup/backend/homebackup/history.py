@@ -82,19 +82,21 @@ class History:
                                    "order by ts desc limit 1", (target_id,)).fetchone()
             return RunSummary.model_validate_json(row[0]) if row else None
 
-    def _newest_copy(self, item_id: str) -> tuple[str, float, str | None, str] | None:
-        """(run id, ts, the item's result, its source) of the newest restore, on any target, whose copy began for it."""
+    def _last_restore(self, item_id: str) -> tuple[str, float, str | None, str] | None:
+        """(run id, ts, the item's result, its source) of the newest confirmed restore, on any target, that has it. An item it
+        did not reach has no result."""
         return self.con.execute(
             f"""select runs.id, ts, json_extract(r.value, '$.status'), json_extract(r.value, '$.source')
-                from runs, json_each(data, '$.restore') r where not {_BACKUP}
-                  and json_extract(r.value, '$.item_id') = ? and json_extract(r.value, '$.copy_started')
+                from runs, json_each(data, '$.restore') r where not {_BACKUP} and {_NOT_DRY}
+                  and json_extract(r.value, '$.item_id') = ?
                 order by ts desc limit 1""", (item_id,)).fetchone()
 
     def unfinished_restore(self, item_id: str) -> str | None:
-        """The folder that the item's newest restore left half restored, unless that restore ended in success (a warning
-        means files were not copied) or a good real backup was made since."""
+        """The folder that the item's newest restore did not put back in full, unless a good real backup was made since.
+        Only success is in full: a warning means files were not copied, and an item that a cancelled or refused restore
+        never started on still has the incomplete source it was restored for."""
         with self.lock:
-            newest = self._newest_copy(item_id)
+            newest = self._last_restore(item_id)
             if newest is None or newest[2] == "success":
                 return None
             good = self.con.execute(f"select 1 from runs where item_id = ? and {_BACKUP} and {_NOT_DRY} and {_GOOD} "
@@ -130,11 +132,11 @@ class History:
     def prune(self, keep_runs: int, keep_days: int, now: datetime, live: Iterable[str]) -> list[str]:
         """Removes runs past either limit (backups and restores counted apart), except a run that is still running and,
         for each item in `live`, its newest real and newest good backup (what Home Assistant and Needs attention show)
-        and its newest restore that copied, which says whether its scheduled backups are held (without a good one, an
+        and its newest confirmed restore, which says whether its scheduled backups are held (without a good one, an
         older failed one would hold them again): a deleted item's runs age out."""
         with self.lock:
             live = list(live)
-            copied = [r[0] for r in map(self._newest_copy, live) if r]
+            restores = [r[0] for r in map(self._last_restore, live) if r]
             cutoff = (now - timedelta(days=keep_days)).timestamp()
             doomed = [r[0] for r in self.con.execute(
                 f"""select id from (select id, item_id, ts, status, trigger, {_BACKUP} as backup,
@@ -147,7 +149,7 @@ class History:
                      and id not in (select value from json_each(?))
                      and not (backup and item_id in (select value from json_each(?))
                               and trigger != 'dry_run' and (real_n = 1 or ({_GOOD} and good_n = 1)))""",
-                (keep_runs, cutoff, json.dumps(copied), json.dumps(live))).fetchall()]
+                (keep_runs, cutoff, json.dumps(restores), json.dumps(live))).fetchall()]
             for run_id in doomed:
                 self.con.execute("delete from runs where id = ?", (run_id,))
                 (self.logs / f"{run_id}.log").unlink(missing_ok=True)
