@@ -65,7 +65,7 @@
     "mount_failed": "{{target}} kon niet gekoppeld worden",
     "umount_failed": "Het doel kon niet ontkoppeld worden (exit {{exit_code}})",
     "target_busy": "{{target}} wordt nu door een back-up gebruikt, of er wacht er een op. Probeer opnieuw als die klaar is.",
-    "restore_unfinished": "De laatste terugzetting naar {{source}} is niet afgerond. Deze map kan dus onvolledig zijn en is niet over de goede kopie heen geback-upt. Zet ze opnieuw terug, of controleer de map en start deze back-up zelf.",
+    "restore_unfinished": "De laatste terugzetting naar {{source}} was niet volledig. Deze map kan dus onvolledig zijn en is niet over de goede kopie heen geback-upt. Zet ze opnieuw terug, of controleer de map en start deze back-up zelf.",
     "source_resolves_outside_roots": "De bron {{source}} verwijst naar een plek buiten de mappen die Home Assistant met HomeBackup deelt.",
     "config_newer": "Dit bestand is geschreven door een nieuwere HomeBackup (configversie {{found}}; deze versie leest tot {{supported}}). Er draait niets en er wordt niets opgeslagen tot je de nieuwere versie opnieuw installeert.",
     "not_enough_space": "Te weinig vrije ruimte: {{free_h}} vrij, {{min_h}} nodig",

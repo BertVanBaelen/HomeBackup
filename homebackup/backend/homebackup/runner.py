@@ -393,7 +393,7 @@ class Runner:
         s = self.s
         # a half-restored source must not go over the good backup; a manual run is the user's own decision, and lifts it
         if trigger not in ("manual", "dry_run") and s.history.unfinished_restore(item.id):
-            log("ERROR", "The last restore of this item did not finish: only a manual run may back it up")
+            log("ERROR", "The last restore of this item was not complete: only a manual run may back it up")
             return Message(code="restore_unfinished", params={"source": item.source}), []
         if fatal is None:  # the first look only; the later per-step looks are about the source
             try:

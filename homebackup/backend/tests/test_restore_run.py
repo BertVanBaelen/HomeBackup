@@ -774,6 +774,20 @@ def test_a_failure_before_the_copy_does_not_lift_an_older_hold(s):
     assert is_held(s, "a")
 
 
+@pytest.mark.parametrize("exit_code", [23, 24])
+def test_a_restore_that_ended_in_warning_holds(s, exit_code):
+    dry = dry_run(s, "a")
+    on(s, "copy", "a", lambda argv: exit_code)
+    assert statuses(real(s, "a", dry=dry)) == ["warning"] and is_held(s, "a")
+
+
+def test_a_restore_that_ended_in_warning_does_not_lift_an_older_hold(s):
+    failed_copy(s, "a")
+    dry = dry_run(s, "a")
+    on(s, "copy", "a", lambda argv: 23)
+    assert statuses(real(s, "a", dry=dry)) == ["warning"] and is_held(s, "a")
+
+
 def test_a_later_successful_restore_lifts_the_hold(s):
     failed_copy(s, "a")
     s.exec.on_call = None

@@ -84,10 +84,11 @@ class History:
 
     def unfinished_restore(self, item_id: str) -> str | None:
         """The id of the restore that left the item's source half restored: the newest one whose copy began for this
-        item, on any target, if it did not end well and no good real backup was made since."""
+        item, on any target, unless it ended in success (a warning means files were not copied) or a good real backup
+        was made since."""
         with self.lock:
             row = self.con.execute(
-                f"""select runs.id, ts, coalesce(json_extract(r.value, '$.status'), '') in ('success', 'warning')
+                f"""select runs.id, ts, coalesce(json_extract(r.value, '$.status'), '') = 'success'
                     from runs, json_each(data, '$.restore') r where not {_BACKUP}
                       and json_extract(r.value, '$.item_id') = ? and json_extract(r.value, '$.copy_started')
                     order by ts desc limit 1""", (item_id,)).fetchone()
