@@ -391,10 +391,10 @@ class Runner:
         """The type's source check (read-only, before anything is mounted). Returns (failure, notes).
         Errors always fail the run; with `fatal`, a note whose code is listed fails it too."""
         s = self.s
-        # a half-restored source must not go over the good backup; a manual run is the user's own decision, and lifts it
-        if trigger not in ("manual", "dry_run") and s.history.unfinished_restore(item.id):
-            log("ERROR", "The last restore of this item was not complete: only a manual run may back it up")
-            return Message(code="restore_unfinished", params={"source": item.source}), []
+        # a half-restored source must not go over the good backup; a manual run is the user's own decision
+        if trigger not in ("manual", "dry_run") and (folder := await asyncio.to_thread(s.half_restored, item)):
+            log("ERROR", f"The last restore to {folder} was not complete: only a manual run may back it up")
+            return Message(code="restore_unfinished", params={"source": folder}), []
         if fatal is None:  # the first look only; the later per-step looks are about the source
             try:
                 found = await asyncio.to_thread(overlaps, s, item)

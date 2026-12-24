@@ -702,12 +702,12 @@ def failed_copy(s, *ids, item_id="a", **kw):
     return real(s, *ids, dry=dry)
 
 
-def is_held(s, item_id):
+def is_held(s, item_id, folder=None):
     r = backup(s, item_id)
     if r.message is None:
         assert r.status == "success"
         return False
-    assert r.status == "failure" and r.message == Message(code="restore_unfinished", params={"source": f"/share/{item_id}"})
+    assert r.status == "failure" and r.message == Message(code="restore_unfinished", params={"source": f"/share/{folder or item_id}"})
     assert calls(s) == [] and s.history.get(r.id).status == "failure"  # not even mounted, and in History
     return True
 
@@ -820,8 +820,77 @@ def test_the_restore_that_holds_an_item_is_never_pruned(s):
     s.history.prune(1, 90, later, s.items)
     assert s.history.get(held.id) and is_held(s, "a")
     backup(s, "a", "manual")  # lifts it
+    assert not is_held(s, "a")
+    s.cfg.config.items = [i for i in s.cfg.config.items if i.id != "a"]
     s.history.prune(1, 90, later, s.items)
-    assert s.history.get(held.id) is None and not is_held(s, "a")
+    assert s.history.get(held.id) is None  # a deleted item protects nothing
+
+
+@pytest.mark.parametrize("limit", ["age", "keep_runs"])
+def test_a_lifted_hold_does_not_come_back_when_the_restore_that_lifted_it_is_old(s, limit):
+    dry = dry_run(s, "a", "b")
+    s.exec.on_call = lambda argv: 11 if is_copy(argv) else None
+    real(s, "a", "b", dry=dry)
+    s.exec.on_call = None
+    assert real(s, "a").status == "success" and not is_held(s, "a")
+    if limit == "age":
+        s.history.prune(30, 90, s.clock() + timedelta(days=400), ["a", "b", "c"])
+    else:
+        real(s, "c")
+        s.history.prune(1, 90, s.clock(), ["a", "b", "c"])
+    # neither a newer good backup of a, which would hide the defect, nor a hold
+    s.history.con.execute("delete from runs where trigger = 'scheduled' and item_id = 'a'")
+    assert not is_held(s, "a") and is_held(s, "b")
+
+
+def family(s):
+    """Sources around item a's: a parent, a child, the same folder, and two siblings (one that only looks like it)."""
+    change(s, "a", source="/share/top/a")
+    backed_up(s, "a")
+    for item_id, folder in (("parent", "top"), ("child", "top/a/sub"), ("same", "top/a/"), ("sibling", "top/b"),
+                            ("alike", "top/a2")):
+        (s.sources["/share"] / folder).mkdir(parents=True, exist_ok=True)
+        add(s, item_id, source=f"/share/{folder}")
+
+
+def failed_family(s):
+    family(s)
+    dry = dry_run(s, "a")
+    on(s, "copy", "a", lambda argv: 11)
+    run = record(s, "a", dry=dry)
+    run.restore[0].source = "/share/top/a"
+    assert asyncio.run(restore_run.execute(s.runner, run)).status == "failure"
+
+
+def test_items_around_a_half_restored_folder_are_held_and_lifted_together(s):
+    failed_family(s)
+    around = ("a", "parent", "child", "same")
+    assert [is_held(s, i, "top/a") for i in around] == [True] * 4
+    assert not is_held(s, "sibling") and not is_held(s, "alike")
+    assert backup(s, "parent", "manual").status == "success"  # runs, but says nothing about item a itself
+    assert is_held(s, "parent", "top/a") and is_held(s, "a", "top/a")
+    assert backup(s, "a", "manual").status == "success"
+    assert [is_held(s, i) for i in around] == [False] * 4
+
+
+def test_the_real_folders_are_compared(s):
+    failed_family(s)
+    (s.sources["/share"] / "short").symlink_to(s.sources["/share"] / "top" / "a")
+    change(s, "sibling", source="/share/short")
+    assert is_held(s, "sibling", "top/a")
+
+
+def test_a_half_restored_folder_that_no_longer_resolves_is_compared_by_name(s, tmp_path):
+    failed_family(s)
+    shutil.rmtree(s.sources["/share"] / "top" / "a")
+    (s.sources["/share"] / "top" / "a").symlink_to(tmp_path)
+    assert is_held(s, "parent", "top/a") and not is_held(s, "sibling")
+
+
+def test_the_folder_that_was_restored_counts_not_where_the_item_points_now(s):
+    failed_family(s)
+    change(s, "a", source="/share/top/b")
+    assert is_held(s, "parent", "top/a") and is_held(s, "a", "top/a") and not is_held(s, "sibling")
 
 
 def test_an_item_moved_to_another_target_stays_held(s):

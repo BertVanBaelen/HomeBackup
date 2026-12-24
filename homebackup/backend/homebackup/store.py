@@ -43,7 +43,7 @@ from .models import (
     TargetTest,
     TargetView,
 )
-from .overlap import overlaps
+from .overlap import overlaps, related
 from .plans import BUILTIN_TYPES, PlanError, build_plan, compress_error, load_types, mountpoint, type_ctx
 from .policy import SOURCE_ROOTS, under
 from .runner import Conflict, Runner
@@ -568,6 +568,21 @@ class Store:
 
     def scripts(self) -> list[str]:
         return self.list_scripts() or []
+
+    def half_restored(self, item: Item) -> str | None:
+        """The folder that an unfinished restore of this item, or of one whose folder is the same, above or below it,
+        left incomplete: a scheduled backup of it could delete the missing files from the target."""
+        for i in sorted(self.items.values(), key=lambda i: i.id != item.id):  # its own restore first
+            folder = self.history.unfinished_restore(i.id)
+            if folder and (i.id == item.id or self._nested(folder, item.source)):
+                return folder
+        return None
+
+    def _nested(self, a: str, b: str) -> bool:
+        try:
+            return related(self._resolve(a).parts, self._resolve(b).parts)
+        except (BadPath, OSError, RuntimeError):  # a link that now leads outside, or in a circle: go by the names
+            return under(a, b) or under(b, a)
 
     def hook_for(self, item: Item, result: str) -> str | None:
         """The item's hook for this result, else the Settings default; an empty item hook means none."""
