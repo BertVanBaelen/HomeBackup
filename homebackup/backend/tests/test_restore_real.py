@@ -315,7 +315,9 @@ def test_a_fifo_is_skipped_and_setuid_is_dropped(s):
     pack(s, ("pipe", FIFO, "", 0o644), ("suid", FILE, "", 0o6755), ("dir", tarfile.DIRTYPE, "", 0o2755))
     r = real(s, "a")
     assert result(r) == ("success", None) and r.restore[0].create == 1
-    assert stat.S_ISFIFO(s.exec.staged["a/pipe"].st_mode) and s.exec.staged["a/suid"].st_mode & 0o7777 == 0o6755
+    # tar keeps setuid only for root (the add-on); as another user (CI) it is gone already in staging
+    assert stat.S_ISFIFO(s.exec.staged["a/pipe"].st_mode)
+    assert s.exec.staged["a/suid"].st_mode & 0o7777 == (0o6755 if os.geteuid() == 0 else 0o755)
     src = source(s, "a")
     assert not os.path.lexists(src / "pipe")
     assert [stat.S_IMODE((src / n).stat().st_mode) for n in ("suid", "dir")] == [0o755, 0o755]
