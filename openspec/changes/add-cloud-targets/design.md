@@ -59,6 +59,13 @@ A small pure module classifies a target (local, LAN, Internet) and a source (fla
 ### D11. The privacy rule is reworded in three places
 DOCS Privacy, `openspec/config.yaml` and the ROADMAP rules change to "no telemetry; outside connections only to storage endpoints you configure". The user-facing warning model (D9) is what keeps the reworded rule honest.
 
+### D12. What the spikes changed (2026-12-26, see `spikes.md`)
+- **Restore does not let rclone write into a source** (replaces the copy step of D10). rclone follows a folder link in the destination and writes outside it. The restore fetches with `rclone copy --compare-dest=<source>` into an empty core-owned staging folder, and the staging folder is applied by the restore engine that `add-restore` already uses for archive items (same link checks, undo folder, nothing deleted). Object storage keeps no permissions or owner, so the apply step does not copy them.
+- The backup copy passes `--local-no-check-updated`, so HA's live files do not fail a run.
+- The R2 configuration sets `no_check_bucket = true`, so a bucket-scoped token never tries to create the bucket.
+- The policy allows only the options the core emits. `--bwlimit`, `--transfers`, `--checkers`, `--s3-chunk-size`, `--exclude`, `--size-only`, `--update` and `--ignore-existing` are not built (nothing sets them), so they are refused like any other option.
+- A link inside a source is never followed (rclone skips it with a notice). The plan is refused when the source itself resolves outside the mapped roots; the tree is not scanned for links.
+
 ## Risks / Trade-offs
 
 - **A policy hole in rclone is remote exfiltration.** Mitigation: default-deny allow-list, strict operand parser, fixed remote name, validated endpoints, allow-listed environment, a test per refused option, security review in `release-1-0`.
