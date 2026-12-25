@@ -10,7 +10,7 @@ This change is the 0.7.0 release (roadmap phase 7). It needs `release-0-6` merge
 
 ## 2. Image and start-up check
 
-- [ ] 2.1 Add `tar` and `zstd` to the Dockerfile `apk add` line; verify the image builds on both architectures (done 2026-12-14: `tar zstd` are on the `apk add` line and the CI image job (amd64) asserts GNU tar and zstd in the built image; still open: the image has not been built or run here (no docker, `ghcr.io` unreachable) and no aarch64 image is built anywhere in CI, so it is unticked until the CI job has passed and aarch64 is built or run)
+- [ ] 2.1 Add `tar` and `zstd` to the Dockerfile `apk add` line; verify the image builds on both architectures (done 2026-12-14: `tar zstd` are on the `apk add` line and the CI image job (amd64) asserts GNU tar and zstd in the built image, and passed on pull request 4 (2026-12-15); still open: no aarch64 image is built or run anywhere (CI builds amd64 only), so it stays unticked until aarch64 is built or run)
 - [x] 2.2 At start-up run `tar --version` and `zstd --version`; if tar is not GNU or zstd is missing, report the compress option as broken (reuse the `type_broken` style of message) and keep the add-on starting; verify with a fake exec that reports BusyBox
 
 ## 3. Model and validation
@@ -38,7 +38,7 @@ This change is the 0.7.0 release (roadmap phase 7). It needs `release-0-6` merge
 
 - [x] 6.1 Item editor: a Compress switch with the "latest only", "live files" and "media barely compresses" notes, unavailable (with the reason) for typed items and with delete on; English and Dutch strings
 - [x] 6.2 Plan preview: show the archive name, tar, verify, replace and sweep steps with plain reasons; run summary and History show the archive size (and ratio if task 1.2 found a way); English and Dutch strings
-- [ ] 6.3 Regenerate the API schema and types; run the accessibility matrix over the changed pages (`openapi.json` is regenerated with `gen_api.py`; `schema.ts` was edited by hand and `npm run api:types` was not run, so the CI api-types job decides whether it is current; the accessibility matrix over the changed pages has not been run, it needs the CI a11y job)
+- [x] 6.3 Regenerate the API schema and types; run the accessibility matrix over the changed pages (`openapi.json` is regenerated with `gen_api.py`; `schema.ts` was edited by hand and `npm run api:types` was not run locally; done 2026-12-15 by CI on pull request 4: the "Generated API files are current" job and the accessibility matrix (every page, width and theme, on demo data) both passed)
 
 ## 7. Docs and release
 

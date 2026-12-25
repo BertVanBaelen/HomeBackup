@@ -1,7 +1,6 @@
 """Executes plans: one run at a time from a FIFO queue, always unmounting, with live rsync progress."""
 
 import asyncio
-import errno
 import os
 import posixpath
 import re
@@ -178,9 +177,10 @@ class Runner:
                                 try:
                                     archive.sync_folder(dfd)
                                 except OSError as e:  # e.g. EIO on a flaky drive: the archive is in place, maybe not durable
-                                    reason = e.strerror or errno.errorcode.get(e.errno, str(e))
-                                    notes.append(Message(code="archive_not_synced", params={"reason": reason}))
-                                    log("WARN", f"The new archive is in place, but the folder could not be synced: {reason}")
+                                    why = archive.reason(e)
+                                    # first: it is the warning the user must act on, and notes[0] is the run's message
+                                    notes.insert(0, Message(code="archive_not_synced", params={"reason": why}))
+                                    log("WARN", f"The new archive is in place, but the folder could not be synced: {why}")
                         st.exit_code = 1 if failure else 0
                     finally:
                         st.duration_s = round(time.monotonic() - t0, 1)
@@ -188,7 +188,11 @@ class Runner:
                     continue
                 if st.role == "archive":
                     name = posixpath.basename(verify.argv[-1])
-                    pfd = archive.create_partial(dfd, name)
+                    try:
+                        pfd = archive.create_partial(dfd, name)
+                    except ArchiveError:
+                        st.exit_code = -1  # tar never ran: failed, not "not run"; 1 would read as tar's "files changed" warning
+                        raise
                     partial = name  # ours from here on: every way out of the run removes it
                     code, lines = await self._step(run, st, argv, log, pfd, shown)
                     failure = self._tar_failure(code, lines)
@@ -196,13 +200,13 @@ class Runner:
                         try:  # off the event loop: a multi-GB flush must not freeze the UI
                             await self._off_loop(os.fsync, pfd)
                         except OSError as e:  # e.g. a share that reports the full disk only when flushing
-                            failure = self._flush_failure(e, code)
+                            failure = self._flush_failure(e)
                     size = os.fstat(pfd).st_size  # reported only once the archive has replaced the previous one
                     fd, pfd = pfd, None  # Linux releases the fd even when close fails: never close it twice
                     try:
                         os.close(fd)
                     except OSError as e:  # CIFS/NFS report deferred write errors here
-                        failure = failure or self._flush_failure(e, code)
+                        failure = failure or self._flush_failure(e)
                     run.exit_code = code
                     source_bytes = next((int(m[1]) for line in reversed(lines) if (m := TOTALS.search(line))), None)
                     if code == 1 and not failure:  # a file changed or vanished while tar read it: not an exact copy
@@ -219,8 +223,9 @@ class Runner:
                         run.exit_code = code
                     continue
                 if argv[0] == "mount":
-                    Path(argv[-1]).mkdir(parents=True, exist_ok=True)  # mount needs an existing mount point
-                    if umount and os.path.ismount(argv[-1]):  # a run before could not unmount it (still busy then)
+                    # off the loop: a stale mount of a dead share can block both calls (mount needs an existing mount point)
+                    await asyncio.to_thread(Path(argv[-1]).mkdir, parents=True, exist_ok=True)
+                    if umount and await asyncio.to_thread(os.path.ismount, argv[-1]):  # an earlier run could not unmount it
                         log("WARN", "Target still mounted from an earlier run: unmounting")
                         await self._umount(run, umount.model_copy(), log)  # a copy: the plan's last step keeps its own result
                 raw = None
@@ -413,12 +418,9 @@ class Runner:
         return Message(code="archive_failed", params={"exit_code": code})
 
     @staticmethod
-    def _flush_failure(e: OSError, code: int) -> Message:
-        if e.errno == errno.ENOSPC:
-            return Message(code="archive_no_space")
-        if e.errno == errno.EFBIG:
-            return Message(code="archive_too_large")
-        return Message(code="archive_failed", params={"exit_code": code})
+    def _flush_failure(e: OSError) -> Message:
+        err = archive.write_error(e)
+        return Message(code=err.code, params=err.params)
 
     @staticmethod
     async def _off_loop(fn, *args):

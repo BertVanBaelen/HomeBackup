@@ -202,3 +202,30 @@ def test_remove_partial(tmp_path):
         archive.remove_partial(dfd, "p")  # already gone: no error
     finally:
         os.close(dfd)
+
+
+def test_a_target_that_refuses_writes_gives_a_clear_error(tmp_path, monkeypatch):
+    mount, dfd = _folder(tmp_path)
+    try:
+        real_open = os.open
+
+        def refuse(path, flags, *a, **kw):
+            if flags & os.O_CREAT:
+                raise OSError(errno.EROFS, os.strerror(errno.EROFS))
+            return real_open(path, flags, *a, **kw)
+
+        monkeypatch.setattr(os, "open", refuse)
+        with pytest.raises(ArchiveError) as e:
+            archive.create_partial(dfd, "x.partial")
+        assert e.value.code == "archive_write_failed" and e.value.params == {"reason": os.strerror(errno.EROFS)}
+        monkeypatch.undo()
+
+        def no_mkdir(*a, **kw):
+            raise OSError(errno.EROFS, os.strerror(errno.EROFS))
+
+        monkeypatch.setattr(os, "mkdir", no_mkdir)
+        with pytest.raises(ArchiveError) as e:
+            archive.open_folder(str(mount), "a/new", True)
+        assert e.value.code == "archive_write_failed" and e.value.params == {"reason": os.strerror(errno.EROFS)}
+    finally:
+        os.close(dfd)

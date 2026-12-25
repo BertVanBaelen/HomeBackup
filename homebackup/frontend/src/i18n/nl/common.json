@@ -162,6 +162,7 @@
     "archive_inexact": "Exit {{exit_code}}: bestanden veranderden terwijl ze gelezen werden, dus het archief is geen exacte kopie.",
     "archive_inexact_short": "Exit {{exit_code}} · bestanden veranderd",
     "archive_failed": "tar mislukte met exitcode {{exit_code}}. Het vorige archief is onaangeroerd.",
+    "archive_write_failed": "Schrijven naar het doel mislukte: {{reason}}. Het vorige archief is onaangeroerd.",
     "archive_no_space": "Het doel liep vol tijdens het schrijven van het archief. Het vorige archief is onaangeroerd.",
     "archive_too_large": "Het archief is te groot voor het bestandssysteem van het doel. Het vorige archief is onaangeroerd.",
     "archive_verify_failed": "Het nieuwe archief doorstond het nalezen niet (exit {{exit_code}}) en is weggegooid. Het vorige archief is onaangeroerd.",
