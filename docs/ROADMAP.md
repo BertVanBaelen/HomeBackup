@@ -12,7 +12,7 @@ HomeBackup is a Home Assistant add-on that copies HA data, Immich and media to U
 | 5 | 0.5.0 | Immich preset, user types, overlap ✅ | `add-immich-type`, `add-user-types`, `add-overlap-check` |
 | 6 | 0.6.0 | Real-device checks, hardening, HA integration and polish ✅ | `release-0-6` |
 | 7 | 0.7.0 | Archive output (tar.zst): space saving (built, real-device check open) | `add-archive-output` |
-| 8 | 0.8.0 | Restore: copy all items back | analysis, change `add-restore` written |
+| 8 | 0.8.0 | Restore: copy all items back (built, real-device check open) | `add-restore` |
 | 9 | 0.9.0 | Cloud targets: Cloudflare R2, Hetzner Storage Box | analysis, change `add-cloud-targets` written |
 | 10 | 1.0.0 | Final check and release | `release-1-0` |
 
@@ -78,11 +78,14 @@ Goal: a built-in rsync item can store its data as a compressed archive, for spac
 - CI passed on 0.7.0 (pull request 4, 2026-12-15: backend, frontend, accessibility matrix, generated API files, add-on linter, amd64 image build with the GNU tar and zstd check).
 - Still open for 0.7.0: the real-device check (USB exFAT and ext4, SMB share; `add-archive-output` task 7.3), a run on aarch64 and on the real HA base image (CI builds amd64 only), the compression ratio of a real HA config folder, the shares' pre-write filesystem check (task 5.5), and the owner's decisions DA2, DA9, DA8 (task 8.1). See `docs/VERIFICATION.md`.
 
-## Phase 8: Restore (0.8.0)
+## Phase 8: Restore (0.8.0): built, real-device check open
 Goal: one Restore button, on a target or a History row, that copies all items back to where they came from (the latest backup). Analysis: [restore](superpowers/specs/2026-12-07-restore-analysis.md).
 - The backup holds the latest state only, so a History row is restorable only if it is the newest successful run of its item; the button says so.
 - In place, for every item: dry-run summary, hold-to-confirm, undo folder, nothing deleted; needs read-write maps (DR5). The HA config folder and Immich are listed but start unticked (DR6). Browsing and per-path restore come later.
 - The written disaster-recovery guide (L0) is part of this version and may land earlier.
+- Built as `add-restore`, with the design defaults for DR5 (read-write maps), DR7 (the undo folder is kept until removed) and DR8 (items of user types are restored by hand); the product owner has not formally confirmed them.
+- Added while building: scheduled backups are paused after a confirmed restore that did not end in success, so an incomplete folder does not overwrite the good copy.
+- Still open for 0.8.0: everything on a real Home Assistant (`add-restore` 1.1 to 1.4 and 7.4: the undo folder across filesystems, `backup_exclude`, the `rw` maps on update, restoring under a running Core, the read-only mounts on real drives and shares), a CI run on this branch and the accessibility matrix over the changed pages. See `docs/VERIFICATION.md`.
 
 ## Phase 9: Cloud targets (0.9.0)
 Goal: Cloudflare R2 and a Hetzner Storage Box as backup targets, through one transport (rclone: S3 for R2, SFTP for the Storage Box). Analysis: [cloud targets](superpowers/specs/2026-12-07-r2-target-analysis.md).
@@ -100,4 +103,4 @@ Decisions behind these phases: [DECISIONS.md](DECISIONS.md).
 
 ## Cross-cutting rules (every phase)
 - Specs first (OpenSpec), tests with every task group (superpowers TDD), and the smallest change that fully works (ponytail).
-- Nothing leaves the HA host: no telemetry, fonts bundled. Sources are read-only.
+- Nothing leaves the HA host: no telemetry, fonts bundled. HomeBackup only writes to a source during a restore that you confirm.

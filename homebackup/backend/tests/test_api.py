@@ -120,13 +120,12 @@ def test_invalid_query_rejected(client):
     assert client.get("/api/v1/runs", params={"status": "bogus"}).status_code == 422
 
 
-def test_target_test_reports_not_writable_and_unmounts(client, store, monkeypatch):
-    from pathlib import Path
+def test_target_test_reports_not_writable_and_unmounts(client, store):
+    def block(argv):  # a folder where the probe file goes: it cannot be written, on any platform
+        if argv[0] == "mount":
+            (Path(argv[-1]) / ".homebackup-probe").mkdir()
 
-    def refuse(*_a, **_k):
-        raise PermissionError("read-only")
-
-    monkeypatch.setattr(Path, "write_text", refuse)
+    store.exec.on_call = block
     r = client.post("/api/v1/targets/test", json={"id": "tg1", "name": "usb-stick", "kind": "drive", "find_by": "uuid",
                                                   "ident": "3E4F-91AB", "filesystem": "exfat", "rsync_flags": "-rt",
                                                   "min_free_bytes": 0}).json()

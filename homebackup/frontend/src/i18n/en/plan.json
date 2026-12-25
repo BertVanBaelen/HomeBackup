@@ -10,7 +10,7 @@
     "preview_text": "Nothing is mounted or copied until you run it. This list comes from the same code that runs the backup.",
     "how_title": "How commands run",
     "how_text": "Every command runs as a list of arguments, never through a shell. Only these programs are allowed:",
-    "how_source": "The source is read-only. Nothing is written to it, and nothing leaves your Home Assistant.",
+    "how_source": "This backup does not write to the source, and nothing leaves your Home Assistant.",
     "origin_title": "Where the steps come from",
     "origin_text": "The {{type}} type builds this plan. HomeBackup adds the steps around it, the same for every type.",
     "origin_text_archive": "With Compress on, HomeBackup builds the whole plan itself. The {{type}} type adds no steps.",

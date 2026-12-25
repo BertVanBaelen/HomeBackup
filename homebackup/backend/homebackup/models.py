@@ -58,7 +58,8 @@ class Item(BaseModel):
 
 class RunSummary(BaseModel):
     id: str
-    item_id: str
+    item_id: str  # a restore: the target's id
+    kind: Literal["backup", "restore"] = "backup"
     trigger: Trigger
     status: Result
     started: datetime
@@ -82,7 +83,9 @@ class Step(BaseModel):
     n: int
     origin: str  # "core" or the type id
     # core steps the runner and Test target look for; set by core only. sweep and replace run inside the runner (no argv)
-    role: Literal["mount", "umount", "fstype", "sweep", "archive", "verify", "replace"] | None = None
+    role: Literal["mount", "umount", "fstype", "sweep", "archive", "verify", "replace",
+                  "compare", "list", "extract", "copy"] | None = None
+    item_id: str | None = None  # a restore's steps: the item this one is for
     title: Message
     why: Message | None = None
     argv: list[str] = []  # empty = no command (skipped step)
@@ -98,8 +101,42 @@ class StepResult(Step):
     output: list[str] = []  # last lines
 
 
+class RestoreSpace(BaseModel):
+    """What a restore of one item needs in one folder; `fs` tells which folders share their free bytes."""
+    folder: Literal["destination", "undo", "staging"]
+    path: str
+    fs: int
+    need: int
+    free: int
+
+
+class RestoreItem(BaseModel):
+    """One item of a restore or its dry run, with what was found for it."""
+    item_id: str
+    name: str
+    source: str
+    archive: bool
+    ticked: bool
+    backup_at: datetime | None = None
+    last_run: RunSummary | None = None
+    notes: list[Message] = []
+    message: Message | None = None  # why it cannot be restored, or its warning or failure
+    status: Result | None = None
+    create: int | None = None
+    replace: int | None = None
+    files: int | None = None
+    bytes: int | None = None
+    space: list[RestoreSpace] = []
+    copy_started: bool = False  # its source may have changed
+
+
 class RunDetail(RunSummary):
     steps: list[StepResult] = []
+    # a restore only
+    restore: list[RestoreItem] = []
+    dry_run_id: str | None = None
+    undo: str | None = None  # the folder that holds the replaced files
+    undo_bytes: int | None = None
 
 
 class LogLine(BaseModel):

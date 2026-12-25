@@ -64,7 +64,8 @@ def clean_list(raw: Path, out: Path, root: str) -> int:
 class Runner:
     def __init__(self, store: "Store"):
         self.s = store
-        self.queue: deque[tuple[str, str]] = deque()  # (item id, trigger)
+        self.queue: deque[tuple[str, str]] = deque()  # (item id, trigger), or (run id, "restore")
+        self.restores: dict[str, RunDetail] = {}  # waiting and running restores, by run id
         self.current: RunDetail | None = None
         self.progress: Progress | None = None
         self._task: asyncio.Task | None = None
@@ -82,12 +83,32 @@ class Runner:
         if self._wake:
             self._wake.set()
 
+    def request_restore(self, run: RunDetail):
+        """The record exists from here on, so a waiting restore can be polled and cancelled; a restart ends it."""
+        run.status, run.message = "running", Message(code="restore_waiting")
+        self.s.history.save(run)
+        self.restores[run.id] = run
+        self.queue.append((run.id, "restore"))
+        if self._wake:
+            self._wake.set()
+
     def busy(self) -> set[str]:
-        """Item ids that are queued or running."""
-        running = {self.current.item_id} if self.current else set()
-        return {i for i, _ in self.queue} | running | ({self.current_item} if self.current_item else set())
+        """Item ids that are queued or running, as a backup or in a restore."""
+        running = {self.current.item_id} if self.current and self.current.kind == "backup" else set()
+        restoring = {r.item_id for run in list(self.restores.values()) for r in run.restore}
+        return ({i for i, trigger in self.queue if trigger != "restore"} | running | restoring
+                | ({self.current_item} if self.current_item else set()))
 
     def cancel(self, run_id: str):
+        try:
+            self.queue.remove((run_id, "restore"))
+        except ValueError:
+            pass  # not a waiting restore
+        else:
+            run = self.restores.pop(run_id)
+            run.status, run.message, run.ended = "failure", Message(code="cancelled"), self.s.clock()
+            self.s.history.save(run)
+            return
         if not self.current or self.current.id != run_id or not self._task:
             raise Conflict(run_id)
         if self._cancellable:  # once unmounting has started, let it finish
@@ -102,6 +123,14 @@ class Runner:
                 await self._wake.wait()
                 continue
             item_id, trigger = self.queue.popleft()
+            if trigger == "restore":
+                from . import restore_run  # it imports this module
+                self.current = self.restores[item_id]
+                self._task = asyncio.create_task(restore_run.execute(self, self.current))
+                await asyncio.gather(self._task, return_exceptions=True)
+                self._task = None
+                del self.restores[item_id]
+                continue
             if item_id not in self.s.items:  # deleted while queued
                 continue
             self.current_item = item_id
@@ -223,11 +252,13 @@ class Runner:
                         run.exit_code = code
                     continue
                 if argv[0] == "mount":
-                    # off the loop: a stale mount of a dead share can block both calls (mount needs an existing mount point)
-                    await asyncio.to_thread(Path(argv[-1]).mkdir, parents=True, exist_ok=True)
-                    if umount and await asyncio.to_thread(os.path.ismount, argv[-1]):  # an earlier run could not unmount it
-                        log("WARN", "Target still mounted from an earlier run: unmounting")
-                        await self._umount(run, umount.model_copy(), log)  # a copy: the plan's last step keeps its own result
+                    await self._clear_mountpoint(run, umount, argv[-1], log)
+                if argv[0] == "rsync":  # --delete through a planted link would empty a source folder
+                    st.exit_code = -1  # a refusal shows as failed, not as "not run"
+                    for step in plan.steps:  # all of the run's copies, so that a refusal leaves nothing half done
+                        if step.argv[:1] == ["rsync"]:
+                            await asyncio.to_thread(archive.refuse_links, mp, step.argv[-1])
+                    st.exit_code = None
                 raw = None
                 if planned.capture:
                     tmp.mkdir(parents=True, exist_ok=True)
@@ -366,6 +397,10 @@ class Runner:
         """The type's source check (read-only, before anything is mounted). Returns (failure, notes).
         Errors always fail the run; with `fatal`, a note whose code is listed fails it too."""
         s = self.s
+        # an incompletely restored source must not go over the good backup; a manual run is the user's own decision
+        if trigger not in ("manual", "dry_run") and (folder := await asyncio.to_thread(s.half_restored, item)):
+            log("ERROR", f"The last restore to {folder} was not complete: only a manual run may back it up")
+            return Message(code="restore_unfinished", params={"source": folder}), []
         if fatal is None:  # the first look only; the later per-step looks are about the source
             try:
                 found = await asyncio.to_thread(overlaps, s, item)
@@ -395,6 +430,13 @@ class Runner:
         if fatal is not None and (bad := next((m for m in notes if m.code in fatal), None)):
             return bad, []
         return None, notes
+
+    async def _clear_mountpoint(self, run: RunDetail, umount: StepResult | None, path: str, log):
+        # off the loop: a stale mount of a dead share can block both calls (mount needs an existing mount point)
+        await asyncio.to_thread(Path(path).mkdir, parents=True, exist_ok=True)
+        if umount and await asyncio.to_thread(os.path.ismount, path):  # an earlier run could not unmount it
+            log("WARN", "Target still mounted from an earlier run: unmounting")
+            await self._umount(run, umount.model_copy(), log)  # a copy: the plan's last step keeps its own result
 
     async def _umount(self, run: RunDetail, st: StepResult, log) -> int:
         """A busy target gets a few tries (e.g. tar's zstd child holds the partial for up to ~1.5 s)."""

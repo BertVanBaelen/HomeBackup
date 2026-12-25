@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from '@/i18n'
-import { mockApi, renderPage } from '@/test/render'
+import { api, mockApi, renderPage } from '@/test/render'
 import { Targets } from './Targets'
 
 beforeAll(() => i18n.changeLanguage('en'))
@@ -113,4 +113,14 @@ test('the sheet keeps Tab inside and gives focus back to its trigger on Escape',
   sheet.dispatchEvent(Object.assign(new Event('animationend'), { animationName: getComputedStyle(sheet).animationName }))
   await waitFor(() => expect(sheet).not.toBeInTheDocument())
   expect(screen.getByRole('link', { name: 'Edit usb-stick' })).toHaveFocus()
+})
+
+test('a used target offers Restore, an unused one does not', async () => {
+  const targets = api.targets as { used_by: string[] }[]
+  mockApi({ targets: [targets[0], { ...targets[1], used_by: [] }], 'targets/tg1/restore': [] })
+  renderPage(<Targets />, { path: '/targets', url: '/targets' })
+  const [used, unused] = within(await screen.findByRole('list', { name: 'Targets' })).getAllByRole('article')
+  expect(within(unused).queryByRole('button', { name: /Restore/ })).not.toBeInTheDocument()
+  await userEvent.click(within(used).getByRole('button', { name: 'Restore from usb-stick' }))
+  expect(await screen.findByRole('dialog', { name: 'Restore from usb-stick' })).toBeInTheDocument()
 })

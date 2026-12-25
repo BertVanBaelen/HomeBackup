@@ -9,6 +9,11 @@ import yaml
 ADDON = Path(__file__).resolve().parents[2]
 
 
+def test_the_source_folders_are_mapped_read_write_for_restore():
+    maps = yaml.safe_load((ADDON / "config.yaml").read_text(encoding="utf-8"))["map"]
+    assert {"homeassistant_config:rw", "backup:rw", "media:rw", "share:rw"} <= set(maps)
+
+
 def test_every_copy_of_the_version_agrees_with_config_yaml():
     version = yaml.safe_load((ADDON / "config.yaml").read_text(encoding="utf-8"))["version"]
     copies = {

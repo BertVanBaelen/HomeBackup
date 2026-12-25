@@ -47,6 +47,15 @@ export function number(n: number) {
   return new Intl.NumberFormat(lang()).format(n)
 }
 
+type Restored = { create?: number | null; replace?: number | null; files?: number | null; bytes?: number | null }
+
+/** What a restore found for an item. An archive's dry run only counts files: there is no create/replace split yet. */
+export function restoreCounts(r: Restored) {
+  const size = bytes(r.bytes ?? 0)
+  if (r.create != null) return t('restore.counts', { create: number(r.create), replace: number(r.replace ?? 0), size })
+  return r.files == null ? '' : t('restore.archive_counts', { count: r.files, n: number(r.files), size })
+}
+
 export function duration(s: number) {
   if (s < 60) return t('dur.s', { n: Math.round(s) })
   const m = Math.round(s / 60)

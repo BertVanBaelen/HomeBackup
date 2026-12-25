@@ -250,7 +250,8 @@ export default function HoldButton({
   };
 
   const startHold = () => {
-    if (phaseRef.current !== "idle" || disabled) {
+    // HomeBackup: aria-disabled blocks the hold too, without taking the keyboard focus away.
+    if (phaseRef.current !== "idle" || disabled || props["aria-disabled"]) {
       return;
     }
     updatePhase("holding");
@@ -325,7 +326,7 @@ export default function HoldButton({
     <MotionConfig reducedMotion="user">
       <button
         {...props}
-        aria-disabled={phase === "complete" || undefined}
+        aria-disabled={phase === "complete" || props["aria-disabled"] || undefined}
         className={cn(holdButtonVariants({ variant }), className)}
         data-complete={phase === "complete" || undefined}
         data-holding={phase === "holding" || undefined}

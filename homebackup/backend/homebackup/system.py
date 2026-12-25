@@ -169,6 +169,20 @@ class FakeExec:
             _write_out(stdout_to, b"FAKE-TAR-ZST")
             on_line("Total bytes written: 10240 (10KiB, 1MiB/s)")
             return self.exit_codes.get("tar", 0) if forced is None else forced
+        # a restore's programs, consistent with each other: one small file, new in the source
+        if prog == "rsync" and any(a.startswith("--backup-dir=") for a in argv):  # its copy: done at once
+            on_line("Number of regular files transferred: 1")
+            on_line("Total transferred file size: 8 bytes")
+            return self.exit_codes.get("rsync", 0) if forced is None else forced
+        if prog == "tar" and "-x" in argv:
+            (Path(argv[argv.index("-C") + 1]) / "restored.txt").write_bytes(b"restored")
+        if prog == "tar" and "-t" in argv and "-v" in argv:
+            _write_out(stdout_to, b"drwxr-xr-x 0/0               0 2026-12-23 10:00 ./\n"
+                                  b"-rw-r--r-- 0/0               8 2026-12-23 10:00 ./restored.txt\n")
+        if prog == "rsync" and any(a.startswith("--out-format=") for a in argv):
+            _write_out(stdout_to, b">f+++++++++ 8 restored.txt\n\nNumber of regular files transferred: 1\n"
+                                  b"Total file size: 8 bytes\nTotal transferred file size: 8 bytes\n")
+            return self.exit_codes.get("rsync", 0) if forced is None else forced
         if forced is not None:
             return forced
         if prog in self.exit_codes:

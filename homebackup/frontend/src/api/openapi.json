@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "HomeBackup",
-  "version": "0.7.0"
+  "version": "0.8.0"
  },
  "paths": {
   "/api/v1/status": {
@@ -711,6 +711,135 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/TargetTest"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/{target_id}/restore": {
+   "get": {
+    "summary": "Restore Items",
+    "operationId": "restore_items_api_v1_targets__target_id__restore_get",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/RestoreItem"
+         },
+         "title": "Response Restore Items Api V1 Targets  Target Id  Restore Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Start Restore",
+    "operationId": "start_restore_api_v1_targets__target_id__restore_post",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RestoreStart"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RestoreStarted"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/{target_id}/restore/dry-run": {
+   "post": {
+    "summary": "Restore Dry Run",
+    "operationId": "restore_dry_run_api_v1_targets__target_id__restore_dry_run_post",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RestoreStarted"
         }
        }
       }
@@ -1951,6 +2080,227 @@
     ],
     "title": "Progress"
    },
+   "RestoreItem": {
+    "properties": {
+     "item_id": {
+      "type": "string",
+      "title": "Item Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "source": {
+      "type": "string",
+      "title": "Source"
+     },
+     "archive": {
+      "type": "boolean",
+      "title": "Archive"
+     },
+     "ticked": {
+      "type": "boolean",
+      "title": "Ticked"
+     },
+     "backup_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backup At"
+     },
+     "last_run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunSummary"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "notes": {
+      "items": {
+       "$ref": "#/components/schemas/Message"
+      },
+      "type": "array",
+      "title": "Notes",
+      "default": []
+     },
+     "message": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Message"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "success",
+         "warning",
+         "failure",
+         "running"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     },
+     "create": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Create"
+     },
+     "replace": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Replace"
+     },
+     "files": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Files"
+     },
+     "bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bytes"
+     },
+     "space": {
+      "items": {
+       "$ref": "#/components/schemas/RestoreSpace"
+      },
+      "type": "array",
+      "title": "Space",
+      "default": []
+     },
+     "copy_started": {
+      "type": "boolean",
+      "title": "Copy Started",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "item_id",
+     "name",
+     "source",
+     "archive",
+     "ticked"
+    ],
+    "title": "RestoreItem",
+    "description": "One item of a restore or its dry run, with what was found for it."
+   },
+   "RestoreSpace": {
+    "properties": {
+     "folder": {
+      "type": "string",
+      "enum": [
+       "destination",
+       "undo",
+       "staging"
+      ],
+      "title": "Folder"
+     },
+     "path": {
+      "type": "string",
+      "title": "Path"
+     },
+     "fs": {
+      "type": "integer",
+      "title": "Fs"
+     },
+     "need": {
+      "type": "integer",
+      "title": "Need"
+     },
+     "free": {
+      "type": "integer",
+      "title": "Free"
+     }
+    },
+    "type": "object",
+    "required": [
+     "folder",
+     "path",
+     "fs",
+     "need",
+     "free"
+    ],
+    "title": "RestoreSpace",
+    "description": "What a restore of one item needs in one folder; `fs` tells which folders share their free bytes."
+   },
+   "RestoreStart": {
+    "properties": {
+     "dry_run_id": {
+      "type": "string",
+      "title": "Dry Run Id"
+     },
+     "item_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Item Ids"
+     }
+    },
+    "type": "object",
+    "required": [
+     "dry_run_id",
+     "item_ids"
+    ],
+    "title": "RestoreStart"
+   },
+   "RestoreStarted": {
+    "properties": {
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     }
+    },
+    "type": "object",
+    "required": [
+     "run_id"
+    ],
+    "title": "RestoreStarted"
+   },
    "RunDetail": {
     "properties": {
      "id": {
@@ -1960,6 +2310,15 @@
      "item_id": {
       "type": "string",
       "title": "Item Id"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "backup",
+       "restore"
+      ],
+      "title": "Kind",
+      "default": "backup"
      },
      "trigger": {
       "type": "string",
@@ -2080,6 +2439,47 @@
       "type": "array",
       "title": "Steps",
       "default": []
+     },
+     "restore": {
+      "items": {
+       "$ref": "#/components/schemas/RestoreItem"
+      },
+      "type": "array",
+      "title": "Restore",
+      "default": []
+     },
+     "dry_run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dry Run Id"
+     },
+     "undo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Undo"
+     },
+     "undo_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Undo Bytes"
      }
     },
     "type": "object",
@@ -2111,13 +2511,21 @@
       },
       "type": "object",
       "title": "Counts"
+     },
+     "restorable": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Restorable"
      }
     },
     "type": "object",
     "required": [
      "runs",
      "total",
-     "counts"
+     "counts",
+     "restorable"
     ],
     "title": "RunPage"
    },
@@ -2130,6 +2538,15 @@
      "item_id": {
       "type": "string",
       "title": "Item Id"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "backup",
+       "restore"
+      ],
+      "title": "Kind",
+      "default": "backup"
      },
      "trigger": {
       "type": "string",
@@ -2420,7 +2837,11 @@
          "sweep",
          "archive",
          "verify",
-         "replace"
+         "replace",
+         "compare",
+         "list",
+         "extract",
+         "copy"
         ]
        },
        {
@@ -2428,6 +2849,17 @@
        }
       ],
       "title": "Role"
+     },
+     "item_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Item Id"
      },
      "title": {
       "$ref": "#/components/schemas/Message"
@@ -2509,7 +2941,11 @@
          "sweep",
          "archive",
          "verify",
-         "replace"
+         "replace",
+         "compare",
+         "list",
+         "extract",
+         "copy"
         ]
        },
        {
@@ -2517,6 +2953,17 @@
        }
       ],
       "title": "Role"
+     },
+     "item_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Item Id"
      },
      "title": {
       "$ref": "#/components/schemas/Message"

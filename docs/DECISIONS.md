@@ -20,7 +20,7 @@ Settled with the product owner on 2026-11-19. Specs and code follow these. Chang
 - Only the Supervisor Ingress proxy (`172.30.32.2`) may reach the API, plus localhost in dev. No `ports:` are exposed.
 - The API returns raw values and message codes with parameters, never preformatted or English-only text. The client formats and translates. Step commands are lists of arguments with secrets redacted.
 - Fixtures use a frozen clock (`HOMEBACKUP_FAKE_NOW`, default `2026-11-10T14:09+01:00`, as drawn in the design) so screenshots and tests stay stable.
-- HA paths: HA config is `/homeassistant` (read-only), the add-on's own config is `/config` (= `/addon_configs/<slug>`), and the other sources are `/backup`, `/media` and `/share` (read-only).
+- HA paths: HA config is `/homeassistant`, the add-on's own config is `/config` (= `/addon_configs/<slug>`), and the other sources are `/backup`, `/media` and `/share`. The source folders are mapped read and write since 0.8.0: HomeBackup only writes to a source during a restore that you confirm.
 - Screenshot widths are 1024 (the laptop frame minus the HA sidebar), 820 and 390.
 - Live updates use SSE with a heartbeat and event ids, with polling as the fallback. Phase 1a includes a spike on a real HA instance.
 - Images: prebuilt multi-arch in CI and published to GHCR, with `image:` in config.yaml from phase 7. Until then the Supervisor builds locally.

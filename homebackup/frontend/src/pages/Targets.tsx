@@ -1,4 +1,4 @@
-import { HardDrive, Plus, Trash2 } from 'lucide-react'
+import { ArchiveRestore, HardDrive, Plus, Trash2 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -8,6 +8,7 @@ import {
 } from '@/api/client'
 import { EmptyState } from '@/components/hb/EmptyState'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
+import { RestoreSheet } from '@/components/hb/RestoreSheet'
 import { type SegmentOption, Segmented } from '@/components/hb/Segmented'
 import { Select } from '@/components/hb/Select'
 import { Sheet } from '@/components/hb/Sheet'
@@ -40,6 +41,7 @@ export function Targets() {
   // The editor keeps its target while the sheet slides shut; every new opening gets a fresh form (key n).
   const [sheet, setSheet] = useState({ route: id, shown: id, n: 0 })
   if (id !== sheet.route) setSheet({ route: id, shown: id ?? sheet.shown, n: id ? sheet.n + 1 : sheet.n })
+  const [restore, setRestore] = useState<{ target: TargetView; open: boolean }>()
   if (!targets) return <p className="text-faint">{t('common.loading')}</p>
   const names = Object.fromEntries(items.map((i) => [i.id, i.name]))
   const open = id === 'new' || targets.some((x) => x.id === id)
@@ -64,16 +66,18 @@ export function Targets() {
         <EmptyState icon={HardDrive} title={t('targets.empty_title')} action={newButton}>{t('targets.empty_body')}</EmptyState>
       ) : (
         <ul aria-label={t('targets.list')} className="m-0 grid list-none gap-4 p-0 min-[600px]:grid-cols-2 lg:grid-cols-3">
-          {targets.map((x) => <Card key={x.id} x={x} current={x.id === id} used={x.used_by.map((u) => names[u] ?? u)} />)}
+          {targets.map((x) => <Card key={x.id} x={x} current={x.id === id} used={x.used_by.map((u) => names[u] ?? u)}
+            onRestore={() => setRestore({ target: x, open: true })} />)}
         </ul>
       )}
 
       {sheet.shown && <Editor key={sheet.n} open={open} target={targets.find((x) => x.id === sheet.shown)} />}
+      {restore && <RestoreSheet target={restore.target} open={restore.open} onClose={() => setRestore({ ...restore, open: false })} />}
     </>
   )
 }
 
-function Card({ x, current, used }: { x: TargetView; current: boolean; used: string[] }) {
+function Card({ x, current, used, onRestore }: { x: TargetView; current: boolean; used: string[]; onRestore: () => void }) {
   const { t } = useTranslation()
   const s = x.status
   const kind = x.kind === 'drive'
@@ -114,6 +118,12 @@ function Card({ x, current, used }: { x: TargetView; current: boolean; used: str
             <span key={u} className="inline-flex min-h-[26px] items-center rounded-full border border-line bg-panel2 px-2.5 text-[12.5px] text-soft">{u}</span>
           ))}
         </div>
+        {x.used_by.length > 0 && (
+          <button type="button" aria-label={t('restore.button_from', { name: x.name })} onClick={onRestore}
+            className={`${pill} mt-auto self-start border border-line2 bg-transparent text-foreground`}>
+            <ArchiveRestore aria-hidden className="size-[18px]" />{t('restore.button')}
+          </button>
+        )}
       </article>
     </li>
   )

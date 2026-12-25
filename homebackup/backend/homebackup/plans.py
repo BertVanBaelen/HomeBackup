@@ -38,22 +38,30 @@ def mountpoint(root: Path, target: Target) -> str:
     return f"{root.as_posix()}/{target.id}"
 
 
-def _core_before(target: Target, mp: str, cred: str) -> list[dict]:
-    extra = f",{target.mount_options}" if target.mount_options else ""
+def _core_before(target: Target, mp: str, cred: str, read_only: bool = False) -> list[dict]:
+    """`read_only` is for a restore, which never writes to the target."""
+    def options(writable: str, locked: str) -> str:
+        own = [target.mount_options] if target.mount_options else []
+        # mount lets the last of two conflicting options win: ours follow the user's, so a "rw" there cannot undo "ro"
+        return ",".join([*own, locked] if read_only else [writable, *own])
+
     if target.kind == "drive":
         fs = ["-t", target.filesystem] if target.filesystem and target.filesystem != "auto" else []
         return [
             {"title": {"code": "step_find"}, "why": {"code": "why_find"},
              "argv": ["blkid", "-U" if target.find_by == "uuid" else "-L", target.ident or ""]},
             # {device} is filled in at run time from the find step's answer
-            {"title": {"code": "step_mount"}, "why": {"code": "why_mount"},
-             "argv": ["mount", *fs, "-o", f"rw,noatime{extra}", "{device}", mp]},
+            {"title": {"code": "step_mount"}, "why": {"code": "why_mount_ro" if read_only else "why_mount"},
+             "argv": ["mount", *fs, "-o", options("rw,noatime", "ro,noatime,nosymfollow,nodev,nosuid,noexec"),
+                      "{device}", mp]},
         ]
+    # no nosymfollow on a share: the cifs and nfs mount helpers may refuse it
+    opts = options("rw", "ro,nodev,nosuid,noexec")
     if target.protocol == "smb":
-        src, opts = f"//{target.host}/{target.share}", f"credentials={cred},rw{extra}"
+        src, opts = f"//{target.host}/{target.share}", f"credentials={cred},{opts}"
     else:
-        src, opts = f"{target.host}:{target.share}", f"rw{extra}"
-    return [{"title": {"code": "step_mount"}, "why": {"code": "why_mount_share"},
+        src = f"{target.host}:{target.share}"
+    return [{"title": {"code": "step_mount"}, "why": {"code": "why_mount_ro" if read_only else "why_mount_share"},
              "argv": ["mount", "-t", "cifs" if target.protocol == "smb" else "nfs", "-o", opts, src, mp]}]
 
 

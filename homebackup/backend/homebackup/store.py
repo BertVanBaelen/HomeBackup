@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -33,9 +34,11 @@ from .models import (
     Listing,
     Message,
     Plan,
+    RestoreItem,
     RunDetail,
     Settings,
     Status,
+    StepResult,
     Stored,
     Target,
     TargetIn,
@@ -43,9 +46,10 @@ from .models import (
     TargetTest,
     TargetView,
 )
-from .overlap import overlaps
+from .overlap import overlaps, related
 from .plans import BUILTIN_TYPES, PlanError, build_plan, compress_error, load_types, mountpoint, type_ctx
 from .policy import SOURCE_ROOTS, under
+from .restore import restorable, space_error
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
 from .typeload import Approvals, fingerprint, read_files
@@ -62,7 +66,7 @@ class BadPath(Exception):
 
 
 class Refused(Exception):
-    """A save the rules refuse; `message` is the reason the UI translates."""
+    """A save or a restore the rules refuse; `message` is the reason the UI translates."""
 
     def __init__(self, message: Message):
         super().__init__(message.code)
@@ -118,9 +122,10 @@ class Store:
         self.types = load_types(self.type_dirs, self.approvals.load())
         self.last_free: dict[str, int | None] = {}
         self.archive_problem: Message | None = None  # set by check_archive_tools: compressed items cannot run
-        # the read-only source folders HA maps into the add-on: visible path -> real path
+        # the source folders HA maps into the add-on: visible path -> real path
         self.sources = {p: Path(p) for p in SOURCE_ROOTS}
         self.runner = Runner(self)
+        self._starting_restore = threading.Lock()
         self.publisher = Publisher(self, publish)
 
     # --- construction ----------------------------------------------------------------------
@@ -159,6 +164,7 @@ class Store:
         store.sources = {p: data / "fs" / p.strip("/") for p in SOURCE_ROOTS}
         if fresh:
             _demo_files(data / "fs")
+            _demo_restorable(store)
         if start_running:
             store.runner.request(next(i.id for i in fx.ITEMS if i.name == fx.RUNNING["item"]), "scheduled")
         return store
@@ -429,7 +435,13 @@ class Store:
             mounted = True
             try:
                 p = Path(mp) / ".homebackup-probe"
-                p.write_text("ok")
+                p.unlink(missing_ok=True)  # a leftover, or a planted link: the link goes, not what it points to
+                # O_EXCL: created here or not at all, never written through a link
+                fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                try:
+                    os.write(fd, b"ok")
+                finally:
+                    os.close(fd)
                 p.unlink()
             except OSError:
                 return TargetTest(ok=False, device=device, problem=Message(code="not_writable"))
@@ -530,7 +542,7 @@ class Store:
                 last = self.history.newest(v.id)  # exists: the last good run is finished and real
                 attention.append(Attention(item_id=v.id, days_since_success=(now - v.last_success).days, last_run=last))
         r = self.runner
-        return Status(now=now, time_zone=self.tz, queue=[i for i, _ in r.queue],
+        return Status(now=now, time_zone=self.tz, queue=[i for i, trigger in r.queue if trigger != "restore"],
                       running=[r.progress] if r.current and r.progress else [], attention=attention)
 
     def backup_types(self) -> list[BackupType]:
@@ -569,6 +581,59 @@ class Store:
     def scripts(self) -> list[str]:
         return self.list_scripts() or []
 
+    # --- restore -------------------------------------------------------------------------------
+    def start_restore(self, target_id: str, dry_run_id: str | None = None, item_ids: list[str] | None = None) -> str:
+        """Queues a dry run of all that can be restored on the target, or with `dry_run_id` the restore of `item_ids`
+        as that dry run found them. Returns the run id; raises Refused. Locked: of two presses only one gets through."""
+        with self._starting_restore:
+            target = self.targets[target_id]
+            needs_dry_run = Refused(Message(code="restore_needs_dry_run"))
+            dry = None
+            if dry_run_id is not None:
+                dry = self.history.get(dry_run_id)
+                if (dry is None or (dry.kind, dry.trigger, dry.item_id) != ("restore", "dry_run", target_id)
+                        or dry.status == "running"):
+                    raise needs_dry_run
+            if any(r.item_id == target_id for r in list(self.runner.restores.values())):
+                raise Refused(Message(code="target_busy", params={"target": target.name}))
+            if dry is None:
+                rows = [r for r in restorable(self, target) if r.message is None]
+            else:
+                rows = [r for r in dry.restore if r.item_id in (item_ids or []) and r.status in ("success", "warning")]
+                # a restore that was started from this dry run is a newer record: one dry run, at most one restore
+                if self.history.newest_restore(target_id).id != dry_run_id or len(rows) != len(set(item_ids or [])):
+                    raise needs_dry_run
+                space = [x for r in rows for x in r.space]
+                # each archive item's staging folder is removed before the next one's: only the largest counts
+                largest = max((x for x in space if x.folder == "staging"), key=lambda x: x.need, default=None)
+                if error := space_error([x for x in space if x.folder != "staging" or x is largest]):
+                    raise Refused(error)
+            if not rows:
+                raise needs_dry_run
+            # what the dry run found goes: a restore that is cancelled while it waits must not show items as restored
+            found = {"status", "message", "create", "replace", "files", "bytes", "space", "copy_started"}
+            now = self.clock()
+            run = RunDetail(id=f"restore-{now:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:4]}", item_id=target_id, kind="restore",
+                            trigger="manual" if dry else "dry_run", status="running", started=now, dry_run_id=dry_run_id,
+                            restore=[RestoreItem(**r.model_dump(exclude=found)) for r in rows])
+            self.runner.request_restore(run)
+            return run.id
+
+    def half_restored(self, item: Item) -> str | None:
+        """The folder that an unfinished restore of this item, or of one whose folder is the same, above or below it,
+        left incomplete: a scheduled backup of it could delete the missing files from the target."""
+        for i in sorted(self.items.values(), key=lambda i: i.id != item.id):  # its own restore first
+            folder = self.history.unfinished_restore(i.id)
+            if folder and (i.id == item.id or self._nested(folder, item.source)):
+                return folder
+        return None
+
+    def _nested(self, a: str, b: str) -> bool:
+        try:
+            return related(self._resolve(a).parts, self._resolve(b).parts)
+        except (BadPath, OSError, RuntimeError):  # a link that now leads outside, or in a circle: go by the names
+            return under(a, b) or under(b, a)
+
     def hook_for(self, item: Item, result: str) -> str | None:
         """The item's hook for this result, else the Settings default; an empty item hook means none."""
         own = getattr(item.hooks, f"on_{result}")
@@ -584,6 +649,16 @@ def _size(e: os.DirEntry) -> int | None:
         return e.stat(follow_symlinks=False).st_size
     except OSError:
         return None
+
+
+def _demo_restorable(store: Store):
+    """What a restore looks for: each item's newest good run with the plan it ran, and its folder on the target."""
+    for item in store.items.values():
+        run = store.history.get(store.history.newest(item.id, good=True).id)
+        run.steps = [StepResult(**st.model_dump(), exit_code=run.exit_code if st.argv[0] == "rsync" else 0)
+                     for st in store.plan_for(item).steps]
+        store.history.save(run)
+        (store.mount_root / item.target_id / item.target_path).mkdir(parents=True, exist_ok=True)
 
 
 def _demo_files(fs: Path):
