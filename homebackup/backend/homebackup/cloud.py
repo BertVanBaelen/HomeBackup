@@ -141,6 +141,12 @@ def problem(t: Target, lines: list[str], code: int) -> Message:
     return Message(code=found, params=params.get(found, {}))
 
 
+def uploads_failed(stats: dict[str, int], lines: list[str]) -> bool:
+    """After exit 10: did anything go wrong besides the time budget? rclone counts that stop as one error, and starts
+    counting again at each attempt."""
+    return stats.get("errors", 0) > 1 or any(re.match(r"Attempt \d+/\d+ failed", line) for line in lines)
+
+
 def budget(t: Target) -> int:
     """Hours one run may take."""
     return t.budget_hours or 6

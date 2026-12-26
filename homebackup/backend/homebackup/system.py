@@ -155,7 +155,7 @@ def rclone_stats(lines: list[str]) -> dict[str, int]:
     for line in reversed(lines):
         if stats := rclone_line(line)[0]:
             return {"files": stats.get("transfers", 0), "bytes": stats.get("bytes", 0),
-                    "listed": stats.get("listed", 0)}
+                    "listed": stats.get("listed", 0), "errors": stats.get("errors", 0)}
     return {}
 
 

@@ -175,6 +175,35 @@ def test_the_budget_message_names_the_targets_own_hours(store):
     assert run(store, it).message.params == {"hours": 12}
 
 
+# as printed by a run that --max-duration ends: rclone counts the stop itself as one error
+STOPPED = [{"level": "error", "msg": "Cancelling sync due to fatal error: max transfer duration reached as set by --max-duration"},
+           {"level": "error", "msg": "Fatal error received - not attempting retries"}]
+READ_ONLY = {"level": "error", "object": "a", "msg": 'Failed to copy: Put mkParentDir failed: mkdir "/x" failed: sftp: '
+             '"Read only file system" (SSH_FX_FAILURE)'}
+DENIED = {"level": "error", "object": "a", "msg": "Failed to copy: operation error S3: PutObject, https response error "
+          "StatusCode: 403, api error AccessDenied: Access Denied"}
+ATTEMPT = {"level": "error", "msg": "Attempt 1/3 failed with 9 errors and: sftp: \"Read only file system\" (SSH_FX_FAILURE)"}
+
+
+@pytest.mark.parametrize("entries,status,code,params", [
+    ([*STOPPED, stats(errors=1, transfers=7)], "warning", "cloud_budget", {"hours": 6}),
+    ([*STOPPED, stats(errors=1)], "warning", "cloud_budget", {"hours": 6}),  # all its time went to comparing
+    ([READ_ONLY, *STOPPED, stats(errors=1159)], "failure", "rclone_failed", {"exit_code": 10}),
+    ([DENIED, *STOPPED, stats(errors=2)], "failure", "cloud_credentials", {}),
+    ([READ_ONLY, *STOPPED, stats(errors=2, transfers=7)], "warning", "rclone_partial", {"exit_code": 10}),
+    # the errors are counted per attempt: the count of the last one says nothing about the first
+    ([READ_ONLY, ATTEMPT, *STOPPED, stats(errors=1)], "failure", "rclone_failed", {"exit_code": 10}),
+    ([READ_ONLY, ATTEMPT, *STOPPED, stats(errors=1, transfers=7)], "warning", "rclone_partial", {"exit_code": 10}),
+])
+def test_the_time_budget_does_not_hide_failed_uploads(store, entries, status, code, params):
+    _, it = add(store)
+    prints(store, 10, *entries)
+    r = run(store, it)
+    assert (r.status, r.message, r.exit_code) == (status, Message(code=code, params=params), 10)
+    good = store.history.newest(it.id, good=True)
+    assert (good.id if good else None) == (r.id if status == "warning" else None)
+
+
 def test_a_copy_that_cannot_start_is_a_failure(store):
     _, it = add(store)
 

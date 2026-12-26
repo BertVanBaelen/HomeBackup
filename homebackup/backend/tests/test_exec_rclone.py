@@ -13,14 +13,14 @@ posix = pytest.mark.skipif(os.name == "nt", reason="needs a shell script as the 
 
 # shortened from rclone 1.75.2 output
 STATS = ('{"level":"notice","msg":"\\nTransferred: 9 B / 9 B","stats":{"bytes":9,"transfers":2,"listed":12,'
-         '"totalBytes":9,"eta":null},"source":"accounting/stats.go:549"}')
+         '"totalBytes":9,"eta":null,"errors":1},"source":"accounting/stats.go:549"}')
 SKIPPED = ('{"level":"notice","msg":"Skipped copy as --dry-run is set (size 9)","skipped":"copy","size":9,'
            '"object":"a.txt","objectType":"*local.Object"}')
 ERROR = '{"level":"error","msg":"Failed to copy","object":"b.txt"}'
 
 
 def test_rclone_line():
-    stats = {"bytes": 9, "transfers": 2, "listed": 12, "totalBytes": 9, "eta": None}
+    stats = {"bytes": 9, "transfers": 2, "listed": 12, "totalBytes": 9, "eta": None, "errors": 1}
     assert system.rclone_line(STATS) == (stats, None, "INFO", "\nTransferred: 9 B / 9 B")
     assert system.rclone_line(SKIPPED) == (
         None, json.loads(SKIPPED), "INFO", "a.txt: Skipped copy as --dry-run is set (size 9)")
@@ -32,7 +32,7 @@ def test_rclone_line():
 
 def test_rclone_stats_takes_the_last_statistics_line():
     earlier = STATS.replace('"transfers":2', '"transfers":1')
-    assert system.rclone_stats([earlier, STATS, ERROR]) == {"files": 2, "bytes": 9, "listed": 12}
+    assert system.rclone_stats([earlier, STATS, ERROR]) == {"files": 2, "bytes": 9, "listed": 12, "errors": 1}
     assert system.rclone_stats([ERROR, "plain text"]) == {}
 
 

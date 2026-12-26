@@ -80,6 +80,13 @@ def host_keys(tmp_path_factory):
     return tmp_path_factory.mktemp("host-keys")
 
 
+def one_second_budget(m):
+    real = cloud.copy_argv
+    m.setattr("homebackup.plans.copy_argv",
+              lambda *args: [a if a != "--max-duration=6h" else "--max-duration=1s" for a in real(*args)])
+    m.setattr(policy, "RCLONE_BUDGET", policy.re.compile("--max-duration=1s"))
+
+
 @pytest.fixture(params=["s3", "sftp"])
 def remote(request, tmp_path, monkeypatch, store, host_keys):
     """A running server with an empty bucket or base folder; `store` has its target and runs real rclone."""
@@ -251,10 +258,7 @@ def test_the_time_budget_ends_a_run_and_the_next_one_goes_on(store, remote, monk
     for n in range(20):
         write(source / f"{n:02}", os.urandom(200_000))
     with monkeypatch.context() as m:
-        real = cloud.copy_argv
-        m.setattr("homebackup.plans.copy_argv",
-                  lambda *args: [a if a != "--max-duration=6h" else "--max-duration=1s" for a in real(*args)])
-        m.setattr(policy, "RCLONE_BUDGET", policy.re.compile("--max-duration=1s"))
+        one_second_budget(m)
         store.exec.extra = ["--bwlimit=1M"]
         r = run(store, it)
     assert (r.status, r.exit_code) == ("warning", 10), log(store, r)
@@ -264,6 +268,19 @@ def test_the_time_budget_ends_a_run_and_the_next_one_goes_on(store, remote, monk
     store.exec.extra = []
     r = run(store, it)
     assert (r.status, r.files) == ("success", 20 - len(done)) and tree(there) == tree(source)
+
+
+def test_the_time_budget_does_not_hide_that_every_upload_failed(store, remote, monkeypatch):
+    remote.stop()
+    remote.argv.append("--read-only")
+    remote.start()
+    it, source, _ = add(store, remote)
+    for n in range(6000):
+        (source / str(n)).write_text("x")
+    one_second_budget(monkeypatch)
+    r = run(store, it)
+    assert (r.status, r.exit_code, r.files) == ("failure", 10, 0) and tree(remote.folder) == {}
+    assert r.message.code == "rclone_failed" and store.history.newest(it.id, good=True) is None
 
 
 def test_cancel_during_an_upload(store, remote):
