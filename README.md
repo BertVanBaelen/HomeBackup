@@ -1,10 +1,10 @@
 # HomeBackup
 
-A Home Assistant add-on that backs up Home Assistant, Immich and media to USB drives and SMB/NFS shares with rsync. It is opened from the HA sidebar.
+A Home Assistant add-on that backs up Home Assistant, Immich and media to USB drives and SMB/NFS shares with rsync, or to Cloudflare R2 and a Hetzner Storage Box with rclone. It is opened from the HA sidebar.
 
 [![Add repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FBertVanBaelen%2FHomeBackup)
 
-Status: **0.8.0**, not released. Items run for real with rsync (Generic and Immich), on schedules, with hooks, your own backup types and an overlap check, each item shows up in Home Assistant as sensors, an item can be stored as one compressed archive (`tar.zst`, latest only), and Restore copies the latest backup back. What changed per version: [CHANGELOG](homebackup/CHANGELOG.md); how to use it: [DOCS](homebackup/DOCS.md). The unit tests pass locally; CI has not run on 0.8.0 yet (it was green on 0.7.0). Restore and the Compress option have not been tried on a real Home Assistant, and nothing on aarch64 ([docs/VERIFICATION.md](docs/VERIFICATION.md)). See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
+Status: **0.9.0**, not released. Items run for real with rsync (Generic and Immich), on schedules, with hooks, your own backup types and an overlap check, each item shows up in Home Assistant as sensors, an item can be stored as one compressed archive (`tar.zst`, latest only), Restore copies the latest backup back, and a Generic item can go to a cloud target. What changed per version: [CHANGELOG](homebackup/CHANGELOG.md); how to use it: [DOCS](homebackup/DOCS.md). The unit tests pass locally; CI has not run on 0.9.0 yet. Cloud targets have not been tried against a real R2 bucket or Storage Box; they, Restore and the Compress option have not been tried on a real Home Assistant, and nothing on aarch64 ([docs/VERIFICATION.md](docs/VERIFICATION.md)). See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Layout
 | Path | What |

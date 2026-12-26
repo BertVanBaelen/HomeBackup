@@ -66,6 +66,32 @@ DOCS Privacy, `openspec/config.yaml` and the ROADMAP rules change to "no telemet
 - The policy allows only the options the core emits. `--bwlimit`, `--transfers`, `--checkers`, `--s3-chunk-size`, `--exclude`, `--size-only`, `--update` and `--ignore-existing` are not built (nothing sets them), so they are refused like any other option.
 - A link inside a source is never followed (rclone skips it with a notice). The plan is refused when the source itself resolves outside the mapped roots; the tree is not scanned for links.
 
+### D13. Rulings made while planning and building (2026-12-26)
+What the spec left open, as built. Where a review changed a ruling, the text is the later one. The product owner has not confirmed them (task 13.1).
+
+1. **Unreachable provider.** `--contimeout=10s --low-level-retries=3` are added to the options of D5, `--retries` (3) stays at rclone's default: without them a dead route holds the queue for very long. About 3 minutes for a black hole is calculated, not measured, and a server that accepts and then says nothing is not measured at all. Test target has an overall deadline of 50 s (`lsf` ran over 400 s against a silent S3 stand-in). Cost if wrong: constants.
+2. **Vanishing files are Success, not Warning:** rclone's own second attempt repairs it. A file that changes size during all three attempts still fails the run although the rest was uploaded.
+3. **Exit mapping (changes D7).** 6, 8 and 10 are a Warning only when something was uploaded, or (10) nothing failed besides the budget; errors with nothing uploaded are a Failure, because nothing "partial" happened and a Warning would advance the last good run. Exit 10 is judged by rclone's lines about a failed file or folder, not by its error count, which also holds harmless errors of a clean budget stop. `--max-duration` applies per attempt, so a run with failing files can take about 3 times the budget.
+4. **Environment and stdin.** `real_exec` itself gives every rclone child `{"PATH", "HOME": "/nonexistent"}`; there is no `env` parameter a caller could forget. Only `stdin` became a parameter.
+5. **SFTP port 23**, as in the owner's script.
+6. **What needs an acknowledgement:** an Internet target with a source under `/homeassistant`; and any source on an SMB or NFS share on an Internet host without `seal`. `/backup`, `/media` and `/share` to the Internet show a note and need none. LAN targets and drives need none. Every backup run to an Internet target logs that data leaves.
+7. **The acknowledgement stores where the target pointed** (`where`), so another bucket or host, or removing `seal`, asks again. A yes for the unencrypted share also covers the same share with `seal` added.
+8. **Existing items.** Loading a file with config version below 3 gives each item that needs a warning an acknowledgement without a date: it keeps running and shows as pending. A hand-written file without `version` counts as new. Items on a cloud target are never treated as existing (no older version had them).
+9. **Acknowledging needs a saved item.** The editor's hold button saves and then acknowledges. `Item.ack` is server-owned: a value in a request body is ignored.
+10. **No budget on a restore:** half a restore is worse than a long queue. Any non-zero exit of a fetch refuses that item and nothing of it is applied.
+11. **An item needs a folder on a cloud target** (`target_path` `/` is refused), and its source must be a folder (rclone would copy a single file into the folder).
+12. **Overlap on a Storage Box:** a sub-account's own root cannot be compared with the main account. Shortcut comment and a DOCS line.
+13. **Dry-run lines per object are not written to the run log**; the counts come from the statistics.
+14. **Changing a target's kind, provider or protocol without a new password forgets the old one**, so a NAS password is never sent to a provider.
+15. **Restore details.** The fetch compares with `--compare-dest=<source>/` (rclone strips blanks from the end of the value without the slash), the apply step copies everything in staging (`--modify-window=-1`), and a name that is a file on one side and a folder on the other refuses the whole item.
+16. **`core` is a reserved type id:** it marks HomeBackup's own steps, which skip the type allow-list.
+
+**Where the spec cannot be met as written**
+- *Remedy "exclude the known secret files":* Generic items have no exclude setting and the policy refuses `--exclude`, so for a cloud target the warning can only advise copying HA's encrypted backups. For a share it can name an `--exclude=` in the target's rsync flags.
+- *LAN is only a private address, `.local` or a single-label name:* `nas.lan` or `nas.fritz.box` counts as Internet and gets the "unencrypted" warning. Built as specified; DOCS says to use the address or `.local`.
+- *"Fast" failure of an unreachable provider:* see ruling 1.
+- *Image check on both architectures (2.2):* CI builds amd64 only; aarch64 stays open.
+
 ## Risks / Trade-offs
 
 - **A policy hole in rclone is remote exfiltration.** Mitigation: default-deny allow-list, strict operand parser, fixed remote name, validated endpoints, allow-listed environment, a test per refused option, security review in `release-1-0`.

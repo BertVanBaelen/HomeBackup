@@ -1,6 +1,6 @@
 # HomeBackup
 
-Back up Home Assistant, Immich and media folders to USB drives and network shares with rsync, and see every run from the HomeBackup panel in the sidebar.
+Back up Home Assistant, Immich and media folders to USB drives and network shares with rsync, or to [cloud storage](#cloud-targets-version-09) with rclone, and see every run from the HomeBackup panel in the sidebar.
 
 ## Restore guide (version 0.8)
 
@@ -27,9 +27,9 @@ The restore shows in History, and its page has the result per item (the Dashboar
 - Files are compared by size and date, not by content. The content of a file with the same size and date is left alone, even if it is damaged.
 - **Owner, group and permissions are also put back on files and folders that did not change**, for targets whose rsync flags keep owners (`-a`) and for compressed items (see the table below). A file you made private after the backup becomes as open as it was then. The dry run does not count these, and there is no undo copy: note the owners and permissions you need before you restore.
 - Links that are absolute or lead out of the folder are not restored, and you get no message about them. The item still ends in *Success*, so its scheduled backups are not paused, and with *Delete on the target* on, a later backup also removes those links from the target if they are gone from the source.
-- A compressed item is first unpacked into HomeBackup's private folder, so that folder needs room for it too.
+- A compressed item is first unpacked into HomeBackup's private folder, so that folder needs room for it too. The same holds for what is downloaded from a [cloud target](#cloud-targets-version-09).
 - Space: each disk needs what the restore writes plus 1 GiB or 10 %, whichever is larger. Folders on one disk are added up.
-- The target is mounted read-only. It is never changed.
+- The target is never changed: a drive or share is mounted read-only, and from a cloud target files are only downloaded.
 
 **Owners and permissions** depend on the target's rsync flags:
 
@@ -37,7 +37,8 @@ The restore shows in History, and its page has the result per item (the Dashboar
 |---|---|
 | ext4 drive, NFS share (preset `-a`) | content, dates, owners, groups, permissions (without setuid and setgid) and links |
 | exFAT, FAT32 and NTFS drives, SMB share (preset without owners) | content and dates. Owners and permissions are not on the target, so restored files may get different ones. These backups hold no links |
-| a compressed item, on any target | what the archive holds: owners, groups, permissions and links |
+| a compressed item, on a drive or share | what the archive holds: owners, groups, permissions and links |
+| a cloud target | content and dates. Owners and permissions are not stored in the cloud, so restored files may get different ones. These backups hold no links and no empty folders |
 
 **The undo folder.** Every replaced file is first moved to `/addon_configs/<slug>/restore-undo/<restore>/<item>/` (the screen calls it `/config/restore-undo/...`: that is this add-on's config folder, not Home Assistant's). You reach it with, for example, the Samba or SSH add-on.
 
@@ -61,10 +62,12 @@ The restore shows in History, and its page has the result per item (the Dashboar
 |---|---|
 | Restored by hand (your own type) | See *Items of your own types* below |
 | Never backed up successfully | There is nothing HomeBackup knows of. See *A reinstalled add-on without its history* |
-| The item changed since its last good backup | Put its source, folder on the target and *Compress* back as they were, or copy by hand |
+| The item changed since its last good backup | Put its source, folder on the target and *Compress* back as they were, or copy by hand. For a cloud target, also the account, jurisdiction, bucket, host or base folder |
 | Another item also writes into that folder | Copy by hand, and take only this item's files |
 | The source leads outside the shared folders | Fix the link or the item's source |
-| The folder or archive is not on the target | Check that this is the right drive or share |
+| The folder or archive is not on the target | Check that this is the right drive, share or cloud storage |
+| A name is a file in one place and a folder in another (cloud target) | Delete or move the one you do not need, in the cloud storage or in your folder, then do a new dry run |
+| Downloading from the cloud failed, or the key, password or host key is refused | Read the run log and press *Test target* |
 | The archive cannot be unpacked, or reading it failed | Open it on a PC (below) and look at what is in it |
 | A link would be lost without a copy | Move or remove that link in your folder, then do a new dry run |
 | Not enough free space | Free space in the folder the message names, or untick items |
@@ -81,7 +84,7 @@ A **Warning** means that some files could not be copied, for example because a n
 
 **Home Assistant is gone.** You need a Home Assistant backup (a `.tar` file) and its encryption key from your *emergency kit*. If HomeBackup copied `/backup`, those `.tar` files are on your drive or share (see below how to read it; inside the `.tar.zst` if that item has *Compress* on).
 
-1. **Leave the backup drive unplugged, or the NAS off or disconnected,** until step 4 is done.
+1. **Leave the backup drive unplugged, or the NAS off or disconnected,** until step 4 is done. A cloud target cannot be unplugged, and its items catch up as soon as HomeBackup starts: **first block it at the provider** (R2: delete the API token; Storage Box: change the password). After step 4, make a new token or password and enter it in the target.
 2. Install Home Assistant and choose to restore from a backup: upload the `.tar` file and enter the key. The backup must include the HomeBackup add-on.
 3. HomeBackup returns with its items, targets, share passwords and run history, as they were when that backup was made.
 4. Open HomeBackup and **switch off every item**. HomeBackup catches up missed schedules as soon as the target is reachable, and a run from empty or older folders would overwrite your good copy.
@@ -101,6 +104,7 @@ An item that had never succeeded at the time of that backup shows as *never back
 - exFAT, FAT32 and NTFS drives open on Windows and macOS (macOS only reads NTFS). ext4 needs Linux.
 - An SMB share opens from any PC; an NFS share from Linux or from the NAS's own file manager.
 - A compressed item is one file, `<item id>.tar.zst`. Unpack it into an **empty** folder, on Linux with `tar --zstd -xf <file> -C <folder>`; on Windows or macOS with an archive tool that reads `.zst` (not tried for this guide).
+- A cloud target holds the plain files under the bucket or base folder, in the item's *Folder on the target*. Download them with rclone, or from a Storage Box with any SFTP program (port 23).
 
 **Items of your own types.** The type decides what goes where: open the item's plan preview (or the type's `plan.py`) and copy the other way round.
 
@@ -117,7 +121,7 @@ An item that had never succeeded at the time of that backup shows as *never back
   - **Approval.** A type's `plan.py` is Python that runs inside HomeBackup, so it does nothing until you approve it: Settings shows the code (*Show code*), you hold *Approve*, and HomeBackup remembers the fingerprint of exactly those two files. Any change, even one character, asks again. Without approval the code is never loaded and items of that type cannot run.
   - **What a type may do.** Only `rsync` and `find`, only on the mapped folders, with an allow-list of rsync options. This is a guard against mistakes, not a sandbox; approve only what you have read.
   - **Whoever can write to the add-on's config folder** (for example through the Samba or SSH add-on) can add types, but cannot get them run without your approval in the UI. They can still edit the config file itself.
-  - A type cannot use the ids `rsync` or `immich`. User-type text is not translated. Types are loaded at start and on Refresh. A type that is removed or broken leaves its items in place; their runs fail with the reason.
+  - A type cannot use the ids `rsync`, `immich` or `core`. User-type text is not translated. Types are loaded at start and on Refresh. A type that is removed or broken leaves its items in place; their runs fail with the reason.
 - **Stricter plans for every type.** The source must be inside `/homeassistant`, `/backup`, `/media` or `/share`, and rsync flags of a target must be on the allow-list. An existing item or target that used something else now shows a plan error instead of running; change the source or flags to fix it.
 - **Overlap.** An item that deletes on the target will not run while another *enabled* item on the same target writes into, or sits inside, the same folder; the run fails with a clear message (also for a dry run). Other overlaps (same folder, the other deletes, an identical copy) are warnings in the item check and plan preview. Disabled items are ignored.
 
@@ -137,7 +141,7 @@ An item that had never succeeded at the time of that backup shows as *never back
 ## Run history and logs
 
 - **Retention.** After every run HomeBackup keeps, per item, the newest **30 runs** (*Keep runs*, dry runs included) and removes runs older than **90 days** (*Keep days*); whichever limit is reached first removes a run, together with its run log. Two runs of every item that still exists are always kept, whatever the limits say (a deleted item's runs age out like the rest): its newest real run (not a dry run) and its newest good run (success or warning), so the Home Assistant entities and **Needs attention** never lose them. A run that is still running is never removed. Both limits are in Settings.
-- **Log level.** *Log level* in Settings (info, warning or debug) sets what HomeBackup writes to the add-on's log (Settings › Add-ons › HomeBackup › Log). It applies as soon as you save, without a restart. At debug every run's log lines are written there too. The run log in Run details is always complete, at every level. No level writes a share password or the Supervisor token.
+- **Log level.** *Log level* in Settings (info, warning or debug) sets what HomeBackup writes to the add-on's log (Settings › Add-ons › HomeBackup › Log). It applies as soon as you save, without a restart. At debug every run's log lines are written there too. The run log in Run details is always complete, at every level. No level writes a share password, a cloud secret or the Supervisor token.
 
 ## Home Assistant entities
 
@@ -196,7 +200,7 @@ An item with **Compress** on stores its source as one `tar.zst` file on the targ
 - **Latest only.** There is one archive per item and every run replaces it, so there is no older version to go back to. A damaged source overwrites the only good archive on the next run. The new archive is written next to the old one under a temporary name (`<item id>.tar.zst.partial-…`), read back completely, and only then renamed over the old one. A run that fails, is cancelled or whose archive does not read back removes its temporary file and leaves the previous archive as it was. If the rename worked but the folder could not be synced afterwards (for example an I/O error on a flaky drive), the new archive is in place and checked, and the run ends as a **Warning** that says so. A leftover temporary file of an earlier run (for example when the add-on was stopped) is removed at the start of the next run; only this item's.
 - **Free space.** For a moment both archives exist, so the target needs free space for about one more archive. A full target fails the run and keeps the previous archive.
 - **Live files.** HomeBackup does not stop Home Assistant or dump its database. When a file changes while tar reads it, as a running database can, tar exits with 1 and the run ends as a **Warning**, not a Success, because the archive is not an exact copy. That archive still replaces the previous one once it reads back. Any other tar error is a Failure.
-- **Which items.** Only the built-in *rsync* (Generic) type, and never together with *Delete on the target*: Immich and your own types cannot compress, and the editor says why the switch is unavailable. An item id may only hold letters, digits, `_` and `-`.
+- **Which items.** Only the built-in *rsync* (Generic) type, never together with *Delete on the target*, and not on a cloud target: Immich and your own types cannot compress, and the editor says why the switch is unavailable. An item id may only hold letters, digits, `_` and `-`.
 - **Which targets.** A drive formatted as FAT32 (`vfat`) is refused, because a file there cannot be larger than 4 GiB; the message names exFAT or ext4 instead. A drive whose filesystem is set to *auto* is checked after it is mounted. A file that is too large for a share or drive fails the run with its own message.
 - **Sizes.** Run details and History show the archive's size, and "about N %" (the archive's share of the source) when tar reported the size it read. That ratio is approximate: tar counts the uncompressed stream (file bytes plus its own headers and padding). A run that did not replace the archive (a failure, a cancel, a dry run) reports no size. In a hook, `files` is `0` and `bytes` is the archive's size (`0` when there is none).
 - **Dry run** mounts the target and writes nothing: no archive, no temporary file, nothing removed. Its log says which archive a real run would write and which file it would replace.
@@ -219,21 +223,94 @@ Each item on the Dashboard shows, under its path, what its newest good run (Succ
 - **As of the last good run, not live.** HomeBackup notes the figure while the run works and never reads the target again. It does not follow files you add or remove on the target yourself, and it is not the size of the folder. A failed, cancelled or dry run leaves the figure as it was.
 - **Compressed items** show the size of the archive that replaced the previous one and, when tar reported the size it read, "about N %": the archive as a share of the source (approximate, see *Sizes* above). Without a source size only the size is shown.
 - **Synchronised items** (the built-in *rsync* type and Immich in *full* mode) show rsync's own *Total file size*: all the files it was asked to synchronise, not only the ones it copied this time (for Immich full, the database dumps plus the media). With *Delete on the target* off the target may hold more, because files you removed from the source stay there.
-- **Nothing is shown** for an Immich item in *recent* mode (it copies only a window of the library), for your own types, and for an item whose newest good run is from before this version, until its next run. HomeBackup never shows `0 B` for an unknown size.
+- **Nothing is shown** for an item on a cloud target (HomeBackup does not know what the cloud holds in total), for an Immich item in *recent* mode (it copies only a window of the library), for your own types, and for an item whose newest good run is from before this version, until its next run. HomeBackup never shows `0 B` for an unknown size.
+
+## Cloud targets (version 0.9)
+
+A cloud target is **Cloudflare R2** or a **Hetzner Storage Box** over SFTP, reached over the Internet with rclone. Add one under *Targets › New target › Cloud*, press *Test target* (it lists the folder, writes a test file and deletes it), then *Save*. **Not yet tried on a real R2 bucket or Storage Box**, only against stand-ins on a test machine ([docs/VERIFICATION.md](https://github.com/BertVanBaelen/HomeBackup/blob/main/docs/VERIFICATION.md)).
+
+### Cloudflare R2
+
+1. Create a bucket.
+2. Create an R2 API token with the permission **Object Read & Write**, for that one bucket only. Note the access key ID and the secret access key.
+3. In HomeBackup choose *Cloudflare R2* and fill in *Account ID*, *Jurisdiction* (the one of the bucket), *Bucket*, *Access key ID* and *Secret access key*.
+
+Whoever has this token can also **overwrite and delete** what is in the bucket, and R2 keeps no older versions.
+
+In the bucket's settings, check that a **lifecycle rule** removes incomplete multipart uploads. A cancelled upload can leave parts behind that cost storage.
+
+### Hetzner Storage Box
+
+1. Switch on **SSH support** for the box.
+2. Make a **sub-account** that is limited to one folder, and use that (host `u123456-sub1.your-storagebox.de`, user `u123456-sub1`).
+3. Create the **base folder** (for example `homebackup`) in that account: `sftp -P 23 u123456-sub1@u123456-sub1.your-storagebox.de`, then `mkdir homebackup`. *Test target* fails when it does not exist.
+4. Get the **host key** on a PC: `ssh-keyscan -p 23 u123456-sub1.your-storagebox.de`. Compare its fingerprint (add `| ssh-keygen -lf -` to the command) with the ones Hetzner publishes. Paste the key type and the key, without the host name (`ssh-ed25519 AAAA…`). HomeBackup connects on port 23, and only when the box shows this key.
+5. Switch on **snapshots** of the box. They let you go back when a bad file has overwritten a good one.
+
+**Without rclone:** a Storage Box also works as an ordinary *Network share* target (SMB; switch on SMB support for the box). Add `seal` to the *Extra mount options*, so that the data is encrypted on the way. Not tried either.
+
+### What runs on a cloud target
+
+- Only **Generic rsync** items. Immich and your own types cannot use a cloud target.
+- **Copy only.** New and changed files are uploaded; nothing is ever deleted there. *Delete on the target* and *Compress* are refused. So the target only grows: files you delete or rename stay until you remove them yourself.
+- The item needs its own *Folder on the target*, for example `ha-backups`, and its source must be a folder.
+- Links inside the source are not followed and not copied. Empty folders are not copied.
+- A file that grows while it is uploaded, like Home Assistant's database, does not fail the run, and that copy may not be usable. Home Assistant's own backups (`/backup`) are the safer thing to copy.
+
+### Time budget and long uploads
+
+- Each cloud target has a **time budget** per run, 6 hours unless you change it (1 to 168). When it is used up, the files being uploaded are finished and the run ends as a **Warning**. The next run skips what is already there and goes on. A file that was only partly uploaded starts again.
+- Runs go one at a time, so a long upload makes the others wait. A run with failing files can take up to about 3 times the budget.
+- A Warning counts as a good run, so *Restore* is offered even when the **first upload is not complete yet**.
+- Run details and History show the bytes that were **sent**, retries included.
+
+### Restoring from a cloud target
+
+The same button and steps as in the *Restore guide*. The dry run downloads nothing. The restore downloads what differs from your folder into HomeBackup's private folder first, then copies it back, with the undo folder as usual. So that private folder needs room for everything that is downloaded, besides the source folder and the undo folder. There is no time budget for a restore.
+
+If a name is a file on one side and a folder on the other (also an old file that is still in the cloud), nothing of that item is restored, and the message names the path. Delete or move the one you do not need.
+
+### Limits
+
+- No size on the target and no free space is shown.
+- The Targets page shows *OK* without connecting: *Test target* is the real check. A provider that does not answer fails the run, but that can take several minutes or longer (not measured), and other runs wait meanwhile.
+- Two targets on one Storage Box, one with the main account and one with a sub-account, are not recognised as the same place by the overlap checks.
+
+## When data leaves your network
+
+A cloud target, and a network share whose host is on the Internet, take your data out of your home. A share counts as **local** when its host is a private IP address, a name ending in `.local` or a name without dots. Everything else counts as Internet, also `nas.lan` or `nas.fritz.box`: use the IP address or `.local`. USB drives are local.
+
+For an item that goes to the Internet, the item editor and the plan preview show **This data leaves your network**:
+
+| The warning | When | Do you have to accept? |
+|---|---|---|
+| The folder holds Home Assistant's secrets in plain text | the source is in `/homeassistant` | yes. Safer: copy `/backup` instead. On a share you can also exclude files with `--exclude=` in the target's rsync flags; a cloud target has no such option |
+| The data travels without encryption | an SMB share without `seal`, or any NFS share | yes. Add `seal` (SMB) |
+| Home Assistant backups are only encrypted when backup encryption is on | the source is in `/backup` | no, check the encryption |
+| These files may be private | any other source | no |
+
+**Nothing is blocked**: *Run now* and *Dry run* always work. But where you have to accept, **scheduled runs wait** until you do: *Hold to save and accept* in the item editor, or *Hold to accept* in the plan preview. The Dashboard says which items wait.
+
+- **Items you already had before 0.9.0 keep running**; the Dashboard asks you to confirm.
+- A `homebackup.yaml` that you write by hand without a `version:` line counts as new, so its items wait.
+- HomeBackup **asks again** when the item gets another target or source folder, when the target points somewhere else (account, jurisdiction, bucket, host, base folder, share or protocol), or when you remove `seal`.
+- Known limit: a share that you add or change by hand in a config file from before 0.9.0, which 0.9.0 has not saved yet, counts as an existing item. Cloud targets never do.
+- The log of every backup run to the Internet says that the source leaves your network, and where to.
 
 ## Upgrades, downgrades and backups
 
 - **What a Home Assistant backup of this add-on contains.** Both of its folders:
   - the **config folder** (`/addon_configs/<slug>/`): `homebackup.yaml` with your items, targets and settings, your own types in `types/`, and the undo folders of restores in `restore-undo/`;
-  - the **private data folder** (`/data`): the **share credentials** (`secrets/`, the passwords of your SMB shares), the **run history** (`history.db` and the run logs in `logs/`) and your type approvals.
-- **Home Assistant backups are encrypted by default.** Because a backup holds your share passwords, keep that encryption on and keep the backup's encryption key safe.
+  - the **private data folder** (`/data`): the **credentials** (`secrets/`, the passwords of your SMB shares and the secrets of your cloud targets), the **run history** (`history.db` and the run logs in `logs/`) and your type approvals.
+- **Home Assistant backups are encrypted by default.** Because a backup holds your passwords and cloud secrets, keep that encryption on and keep the backup's encryption key safe. A Storage Box password is stored *obscured*, which is not encryption.
 - **Upgrading** keeps all of this: a config file written by any released version (0.3.0 onward) loads unchanged and is only rewritten when you save.
 - **Downgrading.** From 0.6.0 on, a version that finds a `homebackup.yaml` written by a newer HomeBackup (a higher `version` in the file) refuses it: it does not load it, runs with an empty configuration (nothing runs, no schedule fires), refuses every save and never overwrites the file. Settings shows that a newer HomeBackup wrote it, with the file's config version and the highest one this version reads. Install the newer version again, or restore the backup made before the upgrade. This applies to going from 0.7.0 back to 0.6.0: 0.7.0 writes config version 2 (it has the Compress option) the first time you save, and 0.6.0 reads only version 1. Versions 0.5.0 and older do not have this guard: they load a newer file, silently drop the settings they do not know and erase them on their next save.
 - **Downgrading from 0.8.0 to 0.7.0.** The config and the history load. Restores show in History as runs under the target's id, without their results per item. 0.7.0 **does not pause** scheduled backups after an unfinished restore, so first check those folders or switch their items off. Undo folders stay.
+- **Downgrading from 0.9.0 to 0.8.0.** Once 0.9.0 has saved `homebackup.yaml`, it is config version 3, which 0.8.0 refuses, **also when you have no cloud target**. To go back: first remove your items on cloud targets and then those targets (this also deletes their saved secrets; what is in the cloud stays), then restore the backup, or the `homebackup.yaml`, from before the upgrade.
 
 ## Why the add-on needs privileges
 
-HomeBackup mounts your USB drives (found by UUID or label) and SMB/NFS shares itself, under `/mnt/hb/` inside the add-on. Mounting needs `SYS_ADMIN`, access to the block devices (`full_access`, `udev`), and AppArmor turned off. This lowers the add-on's security rating. HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync`, `find` and, for items with Compress on, `tar` (which starts `zstd`), never through a shell. The source folders (`/homeassistant`, `/backup`, `/media`, `/share`) are mapped writable for Restore: HomeBackup only writes to a source during a restore that you confirm. A backup refuses to write through a link on the target; the one known gap, a network share that swaps a folder at the wrong moment, is under *Known limits* in the Restore guide. Share passwords are stored in the add-on's private `/data` folder, never in `homebackup.yaml` or a log.
+HomeBackup mounts your USB drives (found by UUID or label) and SMB/NFS shares itself, under `/mnt/hb/` inside the add-on. Mounting needs `SYS_ADMIN`, access to the block devices (`full_access`, `udev`), and AppArmor turned off. This lowers the add-on's security rating. HomeBackup only runs `mount`, `umount`, `blkid`, `df`, `rsync`, `find`, for items with Compress on `tar` (which starts `zstd`), and for cloud targets `rclone`, never through a shell. `rclone` does not get the add-on's Supervisor token. The source folders (`/homeassistant`, `/backup`, `/media`, `/share`) are mapped writable for Restore: HomeBackup only writes to a source during a restore that you confirm. A backup refuses to write through a link on the target; the one known gap, a network share that swaps a folder at the wrong moment, is under *Known limits* in the Restore guide. Share passwords and cloud secrets are stored in the add-on's private `/data` folder, never in `homebackup.yaml` or a log.
 
 ## Access
 
@@ -241,4 +318,4 @@ HomeBackup opens only through Home Assistant (Ingress) and is visible to adminis
 
 ## Privacy
 
-HomeBackup talks to nothing outside your Home Assistant host: no telemetry, and fonts and icons are bundled.
+**No telemetry; outside connections only to storage endpoints you configure.** Those are your cloud targets (Cloudflare R2, Hetzner Storage Box) and a network share whose host is on the Internet. HomeBackup itself sends nothing else, and fonts and icons are bundled. What your own hook scripts do is up to Home Assistant.
