@@ -30,6 +30,7 @@ export type Listing = S['Listing']
 export type Entry = S['Entry']
 export type RestoreItem = S['RestoreItem']
 export type RestoreSpace = S['RestoreSpace']
+export type Leaving = S['Leaving']
 
 const isMessage = (d: unknown): d is Message => typeof d === 'object' && d !== null && typeof (d as Message).code === 'string'
 
@@ -129,6 +130,9 @@ export const useStartRestore = () => useInvalidating(({ targetId, ...body }: S['
 export const useSaveItem = () => useInvalidating((item: Item) =>
   item.id ? call<Item>(`items/${item.id}`, { method: 'PUT', json: item }) : call<Item>('items', { method: 'POST', json: item }))
 export const useDeleteItem = () => useInvalidating((id: string) => call<void>(`items/${id}`, { method: 'DELETE' }))
+/** The yes to this source leaving for this destination; 409 when the item is no longer that. */
+export const useAcknowledge = () => useInvalidating(({ id, ...body }: S['Acknowledge'] & { id: string }) =>
+  call<Item>(`items/${id}/acknowledge`, { method: 'POST', json: body }))
 
 export const useSaveTarget = () => useInvalidating((t: TargetIn) =>
   t.id ? call<Target>(`targets/${t.id}`, { method: 'PUT', json: t }) : call<Target>('targets', { method: 'POST', json: t }))

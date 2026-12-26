@@ -4,9 +4,10 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   type Result, type Status, type Step,
-  useDryRun, useItem, useItems, usePlan, useRunNow, useSettings, useStatus, useTypes,
+  useAcknowledge, useDryRun, useItem, useItems, usePlan, useRunNow, useSettings, useStatus, useTypes,
 } from '@/api/client'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
+import { LeavingBanner } from '@/components/hb/LeavingBanner'
 import { StatusPill } from '@/components/hb/Status'
 import i18n from '@/i18n'
 import { dayLabel } from '@/lib/format'
@@ -46,6 +47,15 @@ function rsyncFlags(steps: Step[]) {
   return [...out]
 }
 
+/** Every flag of the rclone step with what it does; the number in a flag's value goes into its text. */
+function rcloneFlags(steps: Step[]) {
+  const flags = steps.filter((s) => s.argv[0] === 'rclone').flatMap((s) => s.argv.filter((a) => a.startsWith('-')))
+  return [...new Set(flags)].map((a) => {
+    const [name, value] = a.split('=')
+    return [name === '--config' ? name : a, i18n.t(`plan.rclone_flags.${name}`, { n: parseInt(value), defaultValue: '' })]
+  })
+}
+
 export function PlanPreview() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
@@ -58,6 +68,7 @@ export function PlanPreview() {
   const types = useTypes().data
   const dryRun = useDryRun()
   const runNow = useRunNow()
+  const accept = useAcknowledge()
   // Phone shows only the copy step open; wider screens open them all. Selecting a step flips it.
   const [wide] = useState(() => window.matchMedia('(min-width: 600px)').matches)
   const [flipped, setFlipped] = useState<Set<number>>(new Set())
@@ -75,9 +86,11 @@ export function PlanPreview() {
   const commands = steps.filter((s) => s.argv.length > 0).length
   const coreSteps = steps.filter((s) => s.origin === 'core').map((s) => s.n)
   const typeSteps = steps.filter((s) => s.origin !== 'core').map((s) => s.n)
+  const cloud = steps.some((s) => s.argv[0] === 'rclone') // one rclone copy, the core's own
   const flags = rsyncFlags(steps)
-  const flagRows = flags.map((f) => [f, i18n.exists(`plan.flags.${f}`) ? t(`plan.flags.${f}`) : ''])
+  const flagRows = cloud ? rcloneFlags(steps) : flags.map((f) => [f, i18n.exists(`plan.flags.${f}`) ? t(`plan.flags.${f}`) : ''])
   if (flags.length > 0 && !flags.includes('--delete')) flagRows.push(['--delete', t('plan.no_delete')])
+  const variant = cloud ? '_cloud' : item.compress ? '_archive' : ''
   const deviceStep = steps.find((s) => s.argv.some((a) => a.includes('{device}')))?.n
   const archivePath = `${item.target_path.replace(/^\/+|\/+$/g, '')}/${item.id}.tar.zst`
   const hook = (r: Exclude<Result, 'running'>) => {
@@ -116,6 +129,11 @@ export function PlanPreview() {
         </div>
       ) : (
         <>
+          {plan.leaving && (
+            <LeavingBanner leaving={plan.leaving}
+              onConfirm={() => accept.mutate({ id, source: item.source, where: plan.leaving!.where })} />
+          )}
+          {accept.error && <p role="alert" className="m-0 text-fail">{t('leaving.failed', { error: accept.error.message })}</p>}
           {(plan.notes ?? []).map((n) => (
             <div key={n.message.code + JSON.stringify(n.message.params)} role="status" className="flex items-start gap-3 rounded-[14px] border border-line bg-panel2 px-4 py-3.5">
               <TriangleAlert aria-hidden className={`mt-px size-5 shrink-0 ${n.level === 'error' ? 'text-fail' : 'text-warn'}`} />
@@ -136,7 +154,7 @@ export function PlanPreview() {
               <span className="text-soft">{t('plan.how_source')}</span>
             </Section>
             <Section title={t('plan.origin_title')}>
-              <span className="text-soft">{t(item.compress ? 'plan.origin_text_archive' : 'plan.origin_text', { type: typeName(item.type) })}</span>
+              <span className="text-soft">{t(`plan.origin_text${variant}`, { type: typeName(item.type) })}</span>
               <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
                 {[{ label: t('plan.core'), cls: CORE, ns: coreSteps }, { label: typeName(item.type), cls: TYPE, ns: typeSteps }]
                   .filter((o) => o.ns.length > 0).map((o) => (
@@ -152,8 +170,8 @@ export function PlanPreview() {
                 <li className={chip}>types/{item.type}/plan.py</li>
               </ul>
             </Section>
-            <Section title={t('plan.flags_title')}>
-              {flags.length === 0 ? <span className="text-soft">{t('plan.flags_none')}</span> : (
+            <Section title={t(cloud ? 'plan.rclone_flags_title' : 'plan.flags_title')}>
+              {flagRows.length === 0 ? <span className="text-soft">{t('plan.flags_none')}</span> : (
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {flagRows.map(([f, text]) => (
                     <li key={f} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -176,7 +194,7 @@ export function PlanPreview() {
           </div>
           <ol aria-label={t('plan.steps_title')} className="m-0 flex list-none flex-col gap-3 p-0">
             {steps.map((s) => {
-              const open = (wide || s.argv[0] === 'rsync' || s.role === 'archive') !== flipped.has(s.n)
+              const open = (wide || s.argv[0] === 'rsync' || s.argv[0] === 'rclone' || s.role === 'archive') !== flipped.has(s.n)
               const toggle = () => setFlipped((f) => {
                 const n = new Set(f)
                 if (!n.delete(s.n)) n.add(s.n)
@@ -224,7 +242,7 @@ export function PlanPreview() {
               {(['success', 'warning', 'failure'] as const).map((r) => (
                 <li key={r} className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <span className="min-w-[92px]"><StatusPill status={r} /></span>
-                  <span className="min-w-0 flex-[1_1_240px] text-soft">{t(`plan.result_${r}${item.compress ? '_archive' : ''}`)}</span>
+                  <span className="min-w-0 flex-[1_1_240px] text-soft">{t(`plan.result_${r}${variant}`)}</span>
                   <span className="shrink-0 text-[13px] text-faint">{hook(r)}</span>
                 </li>
               ))}

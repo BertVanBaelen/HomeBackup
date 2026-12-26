@@ -4,12 +4,13 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   type BackupType, type Item, type Message, type Result, type Settings, type TargetView,
-  fieldErrors, useDeleteItem, useDryRun, useItem, useItemCheck, useSaveItem, useScripts, useSettings, useStatus,
+  fieldErrors, useAcknowledge, useDeleteItem, useDryRun, useItem, useItemCheck, useSaveItem, useScripts, useSettings, useStatus,
   useTargets, useTypes,
 } from '@/api/client'
 import { EmptyState } from '@/components/hb/EmptyState'
 import { SourceField } from '@/components/hb/FolderPicker'
 import { HoldConfirm } from '@/components/hb/HoldConfirm'
+import { LeavingBanner } from '@/components/hb/LeavingBanner'
 import { SchedulePicker } from '@/components/hb/SchedulePicker'
 import { Select } from '@/components/hb/Select'
 import { StatusIcon } from '@/components/hb/Status'
@@ -61,11 +62,14 @@ function Editor({ initial, types, targets, settings, scripts }: {
   }, [form])
   // the check endpoint validates like Save does: only ask once the required fields are filled in
   const complete = !!checked.name.trim() && checked.source.startsWith('/') && !!checked.target_path.trim() && !!checked.target_id
-  const check = useItemCheck(complete ? checked : undefined).data
+  const { data: check, isPlaceholderData } = useItemCheck(complete ? checked : undefined)
+  // debounced and kept while refetching: the check on screen may still be about an earlier source or target
+  const stale = isPlaceholderData || checked.source !== form.source || checked.target_id !== form.target_id
   const tz = useStatus().data?.time_zone ?? settings.time_zone
   const save = useSaveItem()
   const del = useDeleteItem()
   const dry = useDryRun()
+  const accept = useAcknowledge()
   const errors = fieldErrors(save.error)
   const saved = !!initial.id
   const type = types.find((x) => x.id === form.type)
@@ -73,7 +77,9 @@ function Editor({ initial, types, targets, settings, scripts }: {
   const blocked = overlaps.some((c) => c.level === 'error')
   // the same rules the server refuses a save for (compress_error), so the switch can say why it is off
   const target = targets.find((x) => x.id === form.target_id)
-  const compressWhy: Message | null = form.type !== 'rsync' ? { code: 'compress_type', params: { type: form.type } }
+  const cloud = target?.kind === 'cloud'
+  const compressWhy: Message | null = cloud ? { code: 'cloud_compress', params: {} }
+    : form.type !== 'rsync' ? { code: 'compress_type', params: { type: form.type } }
     : form.delete ? { code: 'compress_delete', params: {} }
     : target?.kind === 'drive' && target.filesystem === 'vfat' ? { code: 'compress_vfat', params: { filesystem: 'vfat', target: target.name } }
     : null
@@ -85,6 +91,7 @@ function Editor({ initial, types, targets, settings, scripts }: {
   })
   const targetLabel = (x: TargetView) => `${x.name} · ${x.kind === 'share'
     ? t('editor.share', { proto: (x.protocol ?? '').toUpperCase() })
+    : x.kind === 'cloud' ? t(x.provider === 'cloudflare' ? 'editor.cloudflare' : 'editor.storagebox')
     : t('editor.drive', { fs: FS[x.filesystem ?? ''] ?? x.filesystem ?? '' })}`
   const runDay = (iso: string) => {
     const d = new Date(iso)
@@ -96,6 +103,15 @@ function Editor({ initial, types, targets, settings, scripts }: {
   const pickType = (id: string) => set(id === 'immich'
     ? { type: id, immich_mode: form.immich_mode ?? 'recent', window: form.window ?? 2, window_unit: form.window_unit ?? 'months' }
     : { type: id })
+  const store = (then: (item: Item) => void) => {
+    accept.reset()
+    save.mutate(form, { onSuccess: then })
+  }
+  // the yes is recorded on a saved item: save first, then accept what the banner showed
+  const saveAndAccept = (where: string) => store((item) => {
+    set({ id: item.id }) // a new item exists now: the next save must not create it again
+    accept.mutate({ id: item.id, source: item.source, where }, { onSuccess: () => navigate('/') })
+  })
   const startDry = () => dry.mutate(form.id, {
     onSuccess: (s) => {
       const run = s.running.find((r) => r.run_id.startsWith(`${form.id}-`))
@@ -127,6 +143,11 @@ function Editor({ initial, types, targets, settings, scripts }: {
             {blocked && <span>{t('editor.overlap_blocked')}</span>}
           </div>
         </div>
+      )}
+
+      {check?.leaving && (
+        <LeavingBanner leaving={check.leaving} confirmLabel={t('leaving.accept_save')} disabled={stale}
+          onConfirm={() => saveAndAccept(check.leaving!.where)} />
       )}
 
       <div className="flex flex-wrap items-start gap-4">
@@ -214,14 +235,20 @@ function Editor({ initial, types, targets, settings, scripts }: {
             <h2 id="ed-cleanup" className={h2}>{t('editor.cleanup')}</h2>
             <div className="flex min-h-11 items-center justify-between gap-4">
               <span id="ed-delete" className="font-semibold">{t('editor.delete_label')}</span>
-              {form.type === 'immich' && form.immich_mode !== 'full'
+              {cloud // copy-only: one that is still on can be switched off
+                ? <Switch on={form.delete} disabled={!form.delete} warn labelledBy="ed-delete" describedBy="ed-delete-note"
+                    onClick={() => set({ delete: false })} />
+                : form.type === 'immich' && form.immich_mode !== 'full'
                 ? <Switch on={false} disabled labelledBy="ed-delete" />
                 : form.delete
                 ? <Switch on labelledBy="ed-delete" warn onClick={() => set({ delete: false })} />
                 : <HoldConfirm variant="orange" icon={Trash2} label={t('editor.turn_on')} completeLabel={t('editor.turned_on')}
                     aria-describedby="ed-delete" className="shrink-0 px-4" onConfirm={() => set({ delete: true })} />}
             </div>
-            <span className={hint}>{t(form.type === 'immich' && form.immich_mode !== 'full' ? 'editor.delete_full_only' : 'editor.delete_hint')}</span>
+            <span id="ed-delete-note" className={cloud && form.delete ? err : hint}>
+              {cloud ? msg({ code: 'cloud_delete', params: {} })
+                : t(form.type === 'immich' && form.immich_mode !== 'full' ? 'editor.delete_full_only' : 'editor.delete_hint')}
+            </span>
             <span className={cn('inline-flex h-[26px] items-center self-start rounded-full px-2.5 text-[12.5px] font-semibold',
               form.delete ? 'bg-warn-bg text-warn' : 'bg-ok-bg text-ok')}>
               {t(form.delete ? 'editor.mirror' : 'editor.safe')}
@@ -337,6 +364,7 @@ function Editor({ initial, types, targets, settings, scripts }: {
         {save.error && !Object.keys(errors).length && (
           <p role="alert" className="mt-0 mb-2 text-fail">{t('editor.save_failed', { error: save.error.message })}</p>
         )}
+        {accept.error && <p role="alert" className="mt-0 mb-2 text-fail">{t('leaving.failed_saved', { error: accept.error.message })}</p>}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {saved ? (
             <HoldConfirm icon={Trash2} label={t('editor.delete')} completeLabel={t('editor.deleted')}
@@ -345,7 +373,7 @@ function Editor({ initial, types, targets, settings, scripts }: {
           ) : <span />}
           <div className="flex gap-2">
             <Link to="/" className={cn(pill, 'text-soft')}>{t('editor.cancel')}</Link>
-            <button type="button" disabled={save.isPending} onClick={() => save.mutate(form, { onSuccess: () => navigate('/') })}
+            <button type="button" disabled={save.isPending || accept.isPending} onClick={() => store(() => navigate('/'))}
               className={cn(pill, 'border-0 bg-brand px-6 text-white disabled:opacity-50')}>
               {t('editor.save')}
             </button>

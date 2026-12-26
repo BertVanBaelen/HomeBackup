@@ -192,3 +192,41 @@ test('a valid config file shows no alert', async () => {
   await screen.findByRole('region', { name: 'Running now' })
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+describe('cloud and data leaving', () => {
+  const quiet = { ...api.status as object, running: [], attention: [], queue: [] }
+  const base = (api.items as ItemView[])[4]
+  const leaving = (state: string) => ({ where: 'h/b', state: state as 'needed', at: null, warnings: [] })
+  afterEach(() => i18n.changeLanguage('en'))
+
+  test('an item that waits for acceptance, or is pending, says so and links to the plan preview', async () => {
+    mockApi({ status: quiet, items: ['needed', 'pending', 'note', 'acknowledged', null].map((state, n) =>
+      ({ ...base, id: `x${n}`, name: `item ${n}`, leaving: state && leaving(state) })) })
+    renderPage(<Dashboard />)
+    const waits = await screen.findAllByRole('link', { name: 'Scheduled runs wait until you accept that this data leaves your network' })
+    const confirm = screen.getAllByRole('link', { name: 'Sends sensitive data out of your network: please confirm' })
+    for (const [links, id] of [[waits, 'x0'], [confirm, 'x1']] as const) {
+      expect(links).toHaveLength(2) // laptop row and phone card
+      for (const l of links) expect(l).toHaveAttribute('href', `/items/${id}/plan`)
+    }
+  })
+
+  test('in Dutch', async () => {
+    await i18n.changeLanguage('nl')
+    mockApi({ status: quiet, items: [{ ...base, leaving: leaving('needed') }] })
+    renderPage(<Dashboard />)
+    expect(await screen.findAllByRole('link', { name: 'Geplande runs wachten tot je aanvaardt dat deze gegevens je netwerk verlaten' }))
+      .toHaveLength(2)
+  })
+
+  test('a cloud item shows no size of the target and never 0 B', async () => {
+    const cloud = { ...(api.targets as object[])[2], id: 'tg8', name: 'r2', kind: 'cloud', provider: 'cloudflare' }
+    mockApi({ status: quiet, targets: [cloud], items: [{
+      ...base, target_id: 'tg8', last_run: { ...base.last_run!, bytes: 0, message: null },
+      stored: { kind: 'synced', bytes: 5 * 1024 ** 3, source_bytes: null, at: '2026-11-08T01:30:00+01:00' },
+    }] })
+    renderPage(<Dashboard />)
+    expect((await screen.findAllByRole('link', { name: base.name })).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/On target|Synchronised|0 B/)).not.toBeInTheDocument()
+  })
+})

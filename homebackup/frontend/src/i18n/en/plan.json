@@ -10,7 +10,7 @@
     "preview_text": "Nothing is mounted or copied until you run it. This list comes from the same code that runs the backup.",
     "how_title": "How commands run",
     "how_text": "Every command runs as a list of arguments, never through a shell. Only these programs are allowed:",
-    "how_source": "This backup does not write to the source, and nothing leaves your Home Assistant.",
+    "how_source": "This backup does not write to the source.",
     "origin_title": "Where the steps come from",
     "origin_text": "The {{type}} type builds this plan. HomeBackup adds the steps around it, the same for every type.",
     "origin_text_archive": "With Compress on, HomeBackup builds the whole plan itself. The {{type}} type adds no steps.",
@@ -58,6 +58,23 @@
     "result_warning_archive": "tar exit code 1: files changed while they were read. The archive is not an exact copy, but it still replaces the previous one after the read-back.",
     "result_failure_archive": "Any other exit code, a failed read-back, a full or unsuitable target (such as FAT32), or a problem finding, mounting or unmounting the target. The previous archive stays.",
     "calls": "Calls {{hook}}",
-    "calls_none": "No script"
+    "calls_none": "No script",
+    "origin_text_cloud": "HomeBackup builds the whole plan itself: one rclone copy to the cloud target. The {{type}} type adds no steps.",
+    "rclone_flags_title": "What the rclone flags mean",
+    "result_success_cloud": "rclone ended with exit code 0: every new or changed file is on the target.",
+    "result_warning_cloud": "The time budget ran out, or some files were uploaded and others failed. The next run continues.",
+    "result_failure_cloud": "Anything else: for example a refused key or host key, a missing bucket or folder, no connection, or nothing could be uploaded. Nothing is ever deleted on the target.",
+    "rclone_flags": {
+      "--config": "The settings HomeBackup writes for this run, with the secret. The command shows only a placeholder.",
+      "--use-json-log": "Write the log in a form HomeBackup can read.",
+      "--stats": "Report progress every {{n}} s, which feeds the progress bar.",
+      "--stats-log-level": "Put the progress figures in the log output.",
+      "--contimeout": "Give up connecting after {{n}} seconds.",
+      "--low-level-retries": "Try a failed request up to {{n}} times.",
+      "--local-no-check-updated": "A file that changes while it is uploaded does not fail the run.",
+      "--max-duration": "Stop after the time budget of {{n}} h; the next run continues.",
+      "--cutoff-mode": "When the budget ends, finish the files already being uploaded.",
+      "--dry-run": "Only show what would change. Nothing is copied."
+    }
   }
 }

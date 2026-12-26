@@ -10,7 +10,7 @@
     "preview_text": "Er wordt niets gekoppeld of gekopieerd tot je het uitvoert. Deze lijst komt uit dezelfde code die de back-up uitvoert.",
     "how_title": "Hoe opdrachten lopen",
     "how_text": "Elke opdracht loopt als een lijst argumenten, nooit via een shell. Alleen deze programma's zijn toegestaan:",
-    "how_source": "Deze back-up schrijft niet naar de bron, en niets verlaat je Home Assistant.",
+    "how_source": "Deze back-up schrijft niet naar de bron.",
     "origin_title": "Waar de stappen vandaan komen",
     "origin_text": "Het type {{type}} bouwt dit plan. HomeBackup voegt de stappen eromheen toe, voor elk type dezelfde.",
     "origin_text_archive": "Met Comprimeren aan bouwt HomeBackup het hele plan zelf. Het type {{type}} voegt geen stappen toe.",
@@ -58,6 +58,23 @@
     "result_warning_archive": "tar-exitcode 1: bestanden veranderden terwijl ze gelezen werden. Het archief is geen exacte kopie, maar vervangt na het nalezen toch het vorige.",
     "result_failure_archive": "Elke andere exitcode, een mislukt nalezen, een volle of ongeschikte schijf (zoals FAT32), of een probleem bij het zoeken, koppelen of ontkoppelen van het doel. Het vorige archief blijft staan.",
     "calls": "Roept {{hook}} aan",
-    "calls_none": "Geen script"
+    "calls_none": "Geen script",
+    "origin_text_cloud": "HomeBackup bouwt het hele plan zelf: één rclone-kopie naar het clouddoel. Het type {{type}} voegt geen stappen toe.",
+    "rclone_flags_title": "Wat de rclone-opties betekenen",
+    "result_success_cloud": "rclone eindigde met exitcode 0: elk nieuw of gewijzigd bestand staat op het doel.",
+    "result_warning_cloud": "Het tijdsbudget was op, of sommige bestanden zijn geüpload en andere mislukt. De volgende run gaat verder.",
+    "result_failure_cloud": "Al de rest: bijvoorbeeld een geweigerde sleutel of hostsleutel, een ontbrekende bucket of map, geen verbinding, of niets kon geüpload worden. Op het doel wordt nooit iets verwijderd.",
+    "rclone_flags": {
+      "--config": "De instellingen die HomeBackup voor deze run schrijft, met het geheim. De opdracht toont alleen een plaatshouder.",
+      "--use-json-log": "Schrijft het logboek in een vorm die HomeBackup kan lezen.",
+      "--stats": "Meldt elke {{n}} s de voortgang, voor de voortgangsbalk.",
+      "--stats-log-level": "Zet de voortgangscijfers in de uitvoer van het logboek.",
+      "--contimeout": "Geeft het verbinden na {{n}} seconden op.",
+      "--low-level-retries": "Probeert een mislukt verzoek tot {{n}} keer.",
+      "--local-no-check-updated": "Een bestand dat tijdens het uploaden verandert, laat de run niet mislukken.",
+      "--max-duration": "Stopt na het tijdsbudget van {{n}} u; de volgende run gaat verder.",
+      "--cutoff-mode": "Als het budget op is, worden de bestanden die al bezig zijn nog afgewerkt.",
+      "--dry-run": "Toont alleen wat er zou veranderen. Er wordt niets gekopieerd."
+    }
   }
 }
