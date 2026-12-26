@@ -213,6 +213,16 @@ class FakeExec:
             on_line("Total bytes written: 10240 (10KiB, 1MiB/s)")
             return self.exit_codes.get("tar", 0) if forced is None else forced
         # a restore's programs, consistent with each other: one small file, new in the source
+        if argv[:2] == ["rclone", "copy"] and any(a.startswith("--compare-dest=") for a in argv):
+            code = self.exit_codes.get("rclone", 0) if forced is None else forced
+            if "--dry-run" in argv:
+                on_line(json.dumps({"level": "notice", "msg": "Skipped copy as --dry-run is set (size 8)",
+                                    "skipped": "copy", "size": 8, "object": "restored.txt"}))
+            elif code == 0:
+                (Path(argv[3]) / "restored.txt").write_bytes(b"restored")
+            on_line(json.dumps({"level": "notice", "msg": "\nTransferred: ...", "stats": {
+                "bytes": 8, "totalBytes": 8, "transfers": 1, "listed": 1, "speed": 0, "eta": 0}}))
+            return code
         if prog == "rsync" and any(a.startswith("--backup-dir=") for a in argv):  # its copy: done at once
             on_line("Number of regular files transferred: 1")
             on_line("Total transferred file size: 8 bytes")

@@ -94,7 +94,7 @@ class Step(BaseModel):
     origin: str  # "core" or the type id
     # core steps the runner and Test target look for; set by core only. sweep and replace run inside the runner (no argv)
     role: Literal["mount", "umount", "fstype", "sweep", "archive", "verify", "replace",
-                  "compare", "list", "extract", "copy"] | None = None
+                  "compare", "list", "extract", "copy", "fetch"] | None = None
     item_id: str | None = None  # a restore's steps: the item this one is for
     title: Message
     why: Message | None = None

@@ -44,6 +44,11 @@ def same_place(a: Target, b: Target) -> bool:
     return a.id == b.id or a.kind == b.kind == "cloud"
 
 
+def shown(target: Target, parts: tuple[str, ...]) -> str:
+    """A footprint on this target for people: a cloud one starts with a host name, the others at the target's root."""
+    return ("" if target.kind == "cloud" else "/") + "/".join(parts)
+
+
 def footprint(store, item: Item, target: Target) -> list[Dest]:
     if target.kind == "cloud":  # one copy to a fixed place that never deletes: no plan to read
         return [Dest((*cloud.place(target), *_parts(cloud.prefix(item), False)), False)]
@@ -86,7 +91,7 @@ def overlaps(store, item: Item) -> list[Check]:
             continue
         i_delete = next((t for m, t in hits if m.deletes), None)
         they_delete = next((m for m, t in hits if t.deletes), None)
-        where = "/" + "/".join((i_delete or hits[0][1]).parts)
+        where = shown(there, (i_delete or hits[0][1]).parts)
         params = {"item": other.name, "dest": where}
         if i_delete is not None:
             out.append(Check(level="error", message=Message(code="overlap_delete", params=params)))

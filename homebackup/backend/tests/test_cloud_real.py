@@ -4,17 +4,23 @@ import asyncio
 import os
 import shutil
 import socket
+import stat
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
+from email.utils import formatdate
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
+from helpers import backed_up
 from test_cloud_run import log
 from test_cloud_target import BOX, R2, target
 from test_cloud_target import item as new_item
 
-from homebackup import cloud, policy
+from homebackup import cloud, policy, restore
 from homebackup.models import Item, Message, Target, TargetIn, TargetTest
 from homebackup.system import real_exec
 
@@ -26,7 +32,7 @@ OLD = 1_600_000_000
 
 
 class RealExec:
-    """rclone is real, on the argv as planned, except that /share is a folder of the test."""
+    """rclone and rsync are real, on the argv as planned, except that /share is a folder of the test."""
 
     def __init__(self, share: Path):
         self.share, self.calls = share, []
@@ -34,7 +40,7 @@ class RealExec:
         self.meanwhile = None  # called once, as soon as the copy says that bytes are on their way
 
     async def __call__(self, argv, on_line, stdout_to=None, stdin=None):
-        assert argv[0] == "rclone"
+        assert argv[0] in ("rclone", "rsync")
         self.calls.append(argv)
         if argv[1] != "copy":
             return await real_exec(argv, on_line, stdout_to, stdin)
@@ -375,3 +381,284 @@ def test_test_target_answers_when_the_provider_does_not(store, remote, monkeypat
         took = time.monotonic() - began
     problem = Message(code="host_unreachable", params={"host": cloud.address(remote.target)})
     assert result == TargetTest(ok=False, problem=problem) and took < 60, took
+
+
+# --- restore ----------------------------------------------------------------------------------
+needs_rsync = pytest.mark.skipif(shutil.which("rsync") is None, reason="needs rsync")
+
+
+async def restored(store, t: Target, item_ids=("it_real",), between=None):
+    """The dry run and the restore, as the UI starts them -> both records (the second None when none is offered)."""
+    worker = asyncio.create_task(store.runner.worker())
+
+    async def finished(run_id):
+        while store.runner.busy():
+            await asyncio.sleep(0.01)
+        return store.history.get(run_id)
+
+    try:
+        dry = await finished(store.start_restore(t.id))
+        if between:
+            between()
+        if not any(r.status in ("success", "warning") for r in dry.restore):
+            return dry, None
+        return dry, await finished(store.start_restore(t.id, dry.id, list(item_ids)))
+    finally:
+        worker.cancel()
+
+
+def bring_back(store, remote, between=None):
+    r = asyncio.run(asyncio.wait_for(restored(store, remote.target, between=between), 100))
+    assert not [p for p in (store.data_dir / "tmp").glob("*")]
+    for run in filter(None, r):
+        text = (store.history.logs / f"{run.id}.log").read_text(encoding="utf-8") + run.model_dump_json()
+        assert not [s for s in (SECRET, store.cfg.secret(remote.target)) if s in text]
+    return r
+
+
+def row(r):
+    x = r.restore[0]
+    return x.status, x.message and x.message.code, x.create, x.replace
+
+
+def undone(r) -> dict[str, bytes]:
+    return tree(Path(r.undo) / "it_real") if r.undo else {}
+
+
+@pytest.fixture
+def backed(store, remote, monkeypatch):
+    """The item with a real backup of these files."""
+    monkeypatch.setattr(restore, "_measure", lambda path: (1, 10**15))
+    it, source, there = add(store, remote)
+    for name, content in FILES.items():
+        write(source / name, content)
+    assert run(store, it).status == "success" and tree(there) == FILES
+    return it, source, there
+
+
+FILES = {"a.txt": b"one", "sub/b.txt": b"two", "sub/deep/c": b"three", "keep": b"same", "-L": b"dash", "empty": b"",
+         "line\nbreak": b"n", "lit\\#012": b"l", "n" * 250: b"long"}
+
+
+@needs_rsync
+def test_restore_replaces_creates_keeps_and_then_finds_nothing(store, remote, backed):
+    _, source, _ = backed
+    write(source / "a.txt", "edited later", OLD + 9999)
+    write(source / "sub/b.txt", "TWO", OLD - 9999)
+    write(source / "line\nbreak", "changed", OLD + 5)
+    (source / "sub/deep/c").unlink()
+    write(source / "mine", "mine", OLD + 1)
+    (source / "a.txt").chmod(0o600)
+    before = {n: (source / n).stat().st_mtime_ns for n in ("keep", "mine", "-L", "empty")}
+    dry, r = bring_back(store, remote)
+    assert row(dry) == ("success", None, 1, 3) and row(r) == ("success", None, 1, 3), log(store, r)
+    assert (dry.restore[0].bytes, r.files, r.bytes) == (12, 4, 12)
+    assert tree(source) == {**FILES, "mine": b"mine"}
+    assert undone(r) == {"a.txt": b"edited later", "sub/b.txt": b"TWO", "line\nbreak": b"changed"}
+    assert {n: (source / n).stat().st_mtime_ns for n in before} == before
+    assert stat.S_IMODE((source / "a.txt").stat().st_mode) == 0o600
+    assert (source / "a.txt").stat().st_mtime == OLD
+
+    dry, r = bring_back(store, remote)
+    assert row(dry) == ("success", None, 0, 0) and row(r) == ("success", None, 0, 0)
+    assert (r.files, r.bytes, r.undo) == (0, 0, None) and tree(source) == {**FILES, "mine": b"mine"}
+
+
+@needs_rsync
+def test_restore_a_missing_source_folder(store, remote, backed):
+    _, source, _ = backed
+    shutil.rmtree(source)
+    dry, r = bring_back(store, remote)
+    assert row(dry) == row(r) == ("success", None, len(FILES), 0) and tree(source) == FILES and r.undo is None
+
+
+@needs_rsync
+def test_restore_a_file_changed_within_the_same_second(store, remote, backed):
+    """rclone (over S3) sees it by its hash; rsync looks at size and whole seconds, unless it is told otherwise."""
+    if remote.target.provider != "cloudflare":
+        pytest.skip("SFTP keeps whole seconds: rclone cannot see this change")
+    _, source, _ = backed
+    (source / "a.txt").write_bytes(b"ONE")
+    os.utime(source / "a.txt", ns=(OLD * 10**9 + 500, OLD * 10**9 + 500))
+    dry, r = bring_back(store, remote)
+    assert row(dry) == row(r) == ("success", None, 0, 1) and tree(source) == FILES
+    assert undone(r) == {"a.txt": b"ONE"}
+
+
+@needs_rsync
+@pytest.mark.parametrize("inside", [False, True])
+def test_restore_a_folder_link_in_the_source(store, remote, backed, tmp_path, inside):
+    """Inside: the folder was moved and linked. rclone sees through the link that sub/b.txt is there, so putting a
+    folder with only deep/c in the place of the link would lose it."""
+    _, source, _ = backed
+    away = source / "moved" if inside else tmp_path / "outside"
+    shutil.move(source / "sub", away)
+    (away / "deep" / "c").write_bytes(b"mine")
+    (source / "sub").symlink_to("moved" if inside else away)
+    before = tree(tmp_path / "outside"), tree(source)
+    dry, r = bring_back(store, remote)
+    assert row(dry)[:2] == ("failure", "restore_link_in_way") and r is None
+    assert dry.restore[0].message.params == {"path": f"{source.resolve()}/sub"}
+    assert (tree(tmp_path / "outside"), tree(source)) == before and (source / "sub").is_symlink()
+
+
+@needs_rsync
+def test_restore_a_folder_that_became_a_link_after_the_dry_run(store, remote, backed, tmp_path):
+    _, source, _ = backed
+    (source / "sub/b.txt").write_bytes(b"changed")
+
+    def swap():
+        shutil.move(source / "sub", tmp_path / "outside")
+        (source / "sub").symlink_to(tmp_path / "outside")
+
+    _, r = bring_back(store, remote, between=swap)
+    assert row(r)[:2] == ("failure", "restore_link_in_way") and r.undo is None
+    assert tree(tmp_path / "outside") == {"b.txt": b"changed", "deep/c": b"three"} and (source / "sub").is_symlink()
+
+
+@needs_rsync
+@pytest.mark.parametrize("folder", [False, True])
+def test_restore_where_a_file_is_now_a_folder_or_the_other_way_round(store, remote, backed, folder):
+    """rclone cannot compare the two, and stops: refused, and nothing is touched."""
+    _, source, _ = backed
+    if folder:
+        (source / "a.txt").unlink()
+        write(source / "a.txt" / "mine", "mine")
+    else:
+        shutil.rmtree(source / "sub")
+        (source / "sub").write_text("a file")
+    before = tree(source)
+    dry, r = bring_back(store, remote)
+    assert row(dry)[:2] == ("failure", "restore_fetch_failed") and r is None and tree(source) == before
+
+
+@needs_rsync
+@pytest.mark.parametrize("what", ["gone", "file"])
+@pytest.mark.parametrize("when", ["before", "between"])
+def test_restore_from_a_folder_that_is_not_there(store, remote, backed, what, when):
+    """rclone calls both a success over S3, and a file named like the folder over SFTP too."""
+    _, source, there = backed
+    (source / "a.txt").unlink()
+
+    def spoil():
+        shutil.rmtree(there)
+        if what == "file":
+            there.write_text("not a folder")
+        remote.stop()  # it remembers its listings
+        remote.start()
+
+    before = tree(source)
+    if when == "before":
+        spoil()
+    dry, r = bring_back(store, remote, between=spoil if when == "between" else None)
+    assert row(dry if when == "before" else r)[:2] == ("failure", "restore_folder_missing")
+    assert tree(source) == before
+
+
+@needs_rsync
+def test_restore_from_a_stopped_server(store, remote, backed):
+    _, source, _ = backed
+    (source / "a.txt").unlink()
+    _, r = bring_back(store, remote, between=remote.stop)
+    assert row(r)[0] == "failure" and row(r)[1] in ("host_unreachable", "restore_fetch_failed")
+    assert not (source / "a.txt").exists() and r.undo is None
+
+
+@needs_rsync
+def test_restore_applies_nothing_when_one_file_cannot_be_fetched(store, remote, backed):
+    if remote.target.provider == "cloudflare":
+        pytest.skip("the S3 client tries for a minute; test_cloud_restore covers what follows")
+    _, source, there = backed
+    write(source / "a.txt", "edited", OLD + 9)
+    (source / "sub/b.txt").unlink()
+    before = tree(source)
+
+    def spoil():  # listed, and then it cannot be read
+        served = there / "sub/b.txt"
+        served.unlink()
+        served.symlink_to("/proc/self/mem")
+
+    _, r = bring_back(store, remote, between=spoil)
+    assert row(r)[0] == "failure" and tree(source) == before and r.undo is None
+
+
+@needs_rsync
+def test_cancel_during_a_fetch(store, remote, backed):
+    it, source, _ = backed
+    write(source / "big", os.urandom(3_000_000))
+    assert run(store, it).status == "success"
+    full = tree(source)
+    (source / "big").unlink()
+
+    def slow():
+        store.exec.extra = ["--bwlimit=500k"]
+        store.exec.meanwhile = lambda: store.runner.cancel(store.runner.current.id)
+
+    _, r = bring_back(store, remote, between=slow)
+    assert store.exec.meanwhile is None and (r.status, r.message.code) == ("failure", "cancelled")
+    assert not (source / "big").exists() and r.undo is None
+    store.exec.extra = []
+    assert row(bring_back(store, remote)[1]) == ("success", None, 1, 0) and tree(source) == full
+
+
+@pytest.fixture
+def hostile():
+    """An S3 server that lists names that climb out of the folder: S3 allows any name."""
+    names = ["p/../evil", "/p/evil", "p/a/../../evil", "p//evil", "p/./evil", "p/ok"]
+
+    class S3(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def answer(self, code, body, **headers):
+            self.send_response(code)
+            for k, v in {"Content-Length": len(body), **headers}.items():
+                self.send_header(k.replace("_", "-"), str(v))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            query, key = parse_qs(url.query), unquote(url.path).split("/", 2)[2:]
+            if key and key[0]:
+                known = key[0] in names
+                return self.answer(200 if known else 404, b"EVIL" if known else b"", ETag='"0"',
+                                   Last_Modified=formatdate(OLD, usegmt=True))
+            asked.append(query)
+            rows = "".join(f"<Contents><Key>{n}</Key><Size>4</Size><ETag>&quot;0&quot;</ETag>"
+                           "<LastModified>2020-09-13T12:26:40.000Z</LastModified></Contents>" for n in names)
+            body = f"<ListBucketResult><IsTruncated>false</IsTruncated>{rows}</ListBucketResult>"
+            return self.answer(200, body.encode(), Content_Type="application/xml")
+
+        do_HEAD = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    asked = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), S3)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1], asked
+    server.shutdown()
+    server.server_close()
+
+
+@needs_rsync
+def test_restore_from_a_hostile_listing(store, tmp_path, monkeypatch, hostile):
+    port, asked = hostile
+    monkeypatch.setattr(restore, "_measure", lambda path: (1, 10**15))
+    monkeypatch.setattr(cloud, "s3_url", lambda t: f"http://127.0.0.1:{port}")
+    t = target(R2, id="tg_real")
+    store.exec = RealExec(store.sources["/share"])
+    store.cfg.config.targets.append(t)
+    set_secret(store, t, SECRET)
+    it = new_item(t.id, id="it_real", source="/share/src", target_path="p")
+    store.cfg.config.items.append(it)
+    source = store.sources["/share"] / "src"
+    source.mkdir()
+    (source / "evil").write_text("mine")
+    backed_up(store, it.id)
+    dry, r = bring_back(store, Cloud(t, tmp_path, [], port))
+    assert asked and row(r)[:2] == ("success", None), log(store, r)
+    assert tree(source) == {"evil": b"mine", "ok": b"EVIL"} and row(dry)[2:] == (1, 0)
+    assert [p for p in tmp_path.rglob("*") if p.is_file() and p.read_bytes() == b"EVIL"] == [source / "ok"]

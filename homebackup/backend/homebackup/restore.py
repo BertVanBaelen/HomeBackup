@@ -5,14 +5,16 @@ import posixpath
 import re
 import shutil
 import stat
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import cloud
 from .entities import slug
 from .models import Item, Message, Plan, RestoreItem, RestoreSpace, Step, Target
-from .overlap import Dest, footprint, related
+from .overlap import Dest, footprint, related, same_place, shown
 from .plans import ARCHIVE_ID, _core_before, mountpoint
-from .policy import restore_error, restore_tar_error, under
+from .policy import rclone_error, restore_error, restore_tar_error, under
 from .system import ALLOWED
 from .typeload import BUILTIN_IDS
 
@@ -21,13 +23,18 @@ GIB = 1024**3
 ENTRY = re.compile(rb"([>ch])([fLd])\S{9} (\d+) (.+)")
 ESCAPED = re.compile(rb"\\#([0-3][0-7]{2})")  # rsync writes an unprintable byte, and a literal \#ddd, in octal
 TRANSFERRED = re.compile(rb"Number of regular files transferred: ([\d,.]+)")
+# rclone shows a control character in a name as its symbol, and that symbol itself with a mark before it
+SYMBOL = re.compile("(\u201b)?([\u2401-\u241f\u2421])")
 # tar -tv --numeric-owner: mode, owner/group, size (a device: major,minor), date, time, name
 MEMBER = re.compile(rb"([-dlhcbps])[-rwxsStT]{9} \d+/\d+ +(\d+|\d+,\d+) \d+-\d\d-\d\d \d\d:\d\d(?::\d\d)? .+")
 
 
 # --- what can be restored --------------------------------------------------------------------------------------------
-def _copied(steps: list[Step]) -> tuple[str, str, str] | None:
-    """What a backup's steps copied: archive or mirror, from which folder, to which folder on the target."""
+def _copied(steps: list[Step]) -> tuple[str, ...] | None:
+    """What a backup's steps copied: archive, mirror or cloud, from which folder, to which folder on the target; of a
+    cloud target also where it pointed."""
+    if sent := next((s for s in steps if s.argv[:2] == ["rclone", "copy"]), None):
+        return "cloud", *sent.argv[2:4], sent.why.params["place"]
     if verify := next((s for s in steps if s.role == "verify"), None):
         write = next(s.argv for s in steps if s.role == "archive")
         how, pair = "archive", (write[write.index("-C") + 1], posixpath.dirname(verify.argv[-1]))
@@ -51,7 +58,8 @@ def _overlap(store, item: Item, prints: dict[str, list[Dest]]) -> Message | None
             for t in theirs:
                 # an archive is one file in its folder: strictly above this item's folder it does no harm
                 if related(mine.parts, t.parts) and not (other.compress and len(t.parts) < len(mine.parts)):
-                    return Message(code="restore_overlap", params={"item": other.name, "path": "/" + "/".join(t.parts)})
+                    path = shown(store.targets[other.target_id], t.parts)
+                    return Message(code="restore_overlap", params={"item": other.name, "path": path})
     return None
 
 
@@ -94,8 +102,10 @@ def _notes(store, target: Target, item: Item) -> list[Message]:
 def restorable(store, target: Target) -> list[RestoreItem]:
     """Every item of the target, disabled ones too, in config order; `message` says why one cannot be restored.
     Mounts nothing."""
+    targets = store.targets
     items = [i for i in store.items.values() if i.target_id == target.id]
-    prints = {i.id: footprint(store, i, target) for i in items}
+    prints = {i.id: footprint(store, i, there) for i in store.items.values()
+              if (there := targets.get(i.target_id)) and same_place(target, there)}
     out = []
     for item in items:
         good = store.history.newest(item.id, good=True)
@@ -111,6 +121,9 @@ def restorable(store, target: Target) -> list[RestoreItem]:
 # --- the plan --------------------------------------------------------------------------------------------------------
 def flags(target: Target, compress: bool) -> list[str]:
     """The rsync flags of a restore, built here and never copied wholesale from the target."""
+    if target.kind == "cloud":  # object storage keeps no permissions or owner
+        # -1: everything in staging differs, also where the size and the second are the same (rclone compares hashes)
+        return ["-r", "-t", "-l", "--safe-links", "--modify-window=-1"]
     own = target.rsync_flags.split()
     keeps = (any(f == "--archive" or re.fullmatch(r"-[^-]*a.*", f) for f in own)
              and not {"--no-perms", "--no-owner", "--no-group"} & set(own))
@@ -140,8 +153,6 @@ def paths(store, run_id: str, item: Item) -> tuple[Path, Path]:
 def _item_steps(store, target: Target, item: Item, run_id: str,
                 dry_run: bool) -> list[tuple[str, list[str], Message | None]]:
     """(role, argv, the policy's refusal) for each step of one item."""
-    # target_path is hand-editable ("/", "./docs", "a//b"); the policy takes tidy paths only
-    folder = posixpath.normpath(f"{mountpoint(store.mount_root, target)}/{item.target_path}")
     dest = posixpath.normpath(Path(*destination(store, item)).as_posix())
     undo, staging = (posixpath.normpath(p.as_posix()) for p in paths(store, run_id, item))
     steps = []
@@ -154,8 +165,16 @@ def _item_steps(store, target: Target, item: Item, run_id: str,
         argv = ["rsync", *flags(target, item.compress), *args, *leftovers, f"{src}/", f"{dest}/"]
         steps.append((role, argv, restore_error(argv, src, dest, undo)))
 
+    # target_path is hand-editable ("/", "./docs", "a//b"); the policy takes tidy paths only
+    folder = posixpath.normpath(f"{mountpoint(store.mount_root, target)}/{item.target_path}")
     src, leftovers = folder, []
-    if item.compress:
+    if target.kind == "cloud":  # rclone would write through a folder link in the source: it writes to staging only
+        remote, src = cloud.remote_path(target, cloud.prefix(item)), staging
+        argv = cloud.fetch_argv(remote, staging, dest, dry_run)
+        steps.append(("fetch", argv, rclone_error(argv, remote, dest, staging)))
+        if dry_run:
+            return steps
+    elif item.compress:
         archive, src = posixpath.join(folder, f"{item.id}.tar.zst"), staging
         if dry_run:
             tar("list", "-t", "-v", "--numeric-owner", "-f", archive)
@@ -172,19 +191,21 @@ def _item_steps(store, target: Target, item: Item, run_id: str,
 def restore_plan(store, target: Target, items: list[Item], run_id: str, dry_run: bool) -> Plan:
     """The items must be ones `restorable` has no message for. The oldest backup goes first: with nested sources the
     newest one is written last."""
-    mp = mountpoint(store.mount_root, target)
-    steps = [Step(n=0, origin="core", role="mount" if s["argv"][0] == "mount" else None, **s)
-             for s in _core_before(target, mp, str(store.cfg.cred_path(target.id)), read_only=True)]
+    mp, mounted = mountpoint(store.mount_root, target), target.kind != "cloud"
+    before = _core_before(target, mp, str(store.cfg.cred_path(target.id)), read_only=True) if mounted else []
+    steps = [Step(n=0, origin="core", role="mount" if s["argv"][0] == "mount" else None, **s) for s in before]
     for item in sorted(items, key=lambda i: store.history.newest(i.id, good=True).started):
         for role, argv, error in _item_steps(store, target, item, run_id, dry_run):
             if error:
                 return Plan(steps=[], programs=list(ALLOWED), error=error)
             code, params = "restore_copy" if role == "copy" else role, {"item": item.name}
+            more = {"place": "/".join(cloud.place(target))} if role == "fetch" else {}
             steps.append(Step(n=0, origin="core", role=role, item_id=item.id, argv=argv,
                               title=Message(code=f"step_{code}", params=params),
-                              why=Message(code=f"why_{code}", params=params)))
-    steps.append(Step(n=0, origin="core", role="umount", title=Message(code="step_umount"),
-                      why=Message(code="why_umount"), argv=["umount", mp]))
+                              why=Message(code=f"why_{code}", params=params | more)))
+    if mounted:
+        steps.append(Step(n=0, origin="core", role="umount", title=Message(code="step_umount"),
+                          why=Message(code="why_umount"), argv=["umount", mp]))
     for n, step in enumerate(steps, 1):
         step.n = n
     return Plan(steps=steps, programs=list(ALLOWED))
@@ -207,43 +228,77 @@ def _lstat(path: bytes) -> os.stat_result | None:
         return None
 
 
-def read_compare(raw: Path, dest: str) -> Compare | None:
-    """Reads the compare step's output against the files in `dest`; None = unknown, never a guess."""
+def _count(entries: Iterable[tuple[bytes, bytes, int, bytes]], dest: str, fetched: bool) -> tuple[Compare, int]:
+    """(what these entries do to the files in `dest`, how many files are copied). An entry is rsync's kind and type (see
+    ENTRY), the size and the name; a folder comes before what is in it. `fetched`: only what differs is there, so a
+    folder that takes the place of a link would lack the files that rclone saw through that link."""
     create = replace = size = old_size = files = 0
-    blocked = total = None
+    blocked = None
     fresh: set[bytes] = set()  # folders that will be new: what is below them now (through a link) does not count
+    for kind, what, length, name in entries:
+        path = os.fsencode(dest) + b"/" + name
+        old = None if name.rpartition(b"/")[0] in fresh else _lstat(path)
+        if old and stat.S_ISLNK(old.st_mode):
+            to = os.fsencode(os.readlink(path))
+            if to.startswith(b"/") or b".." in to.split(b"/") or (fetched and what == b"d"):
+                blocked = blocked or path.decode("utf-8", "replace")
+        if what == b"d":
+            if old and stat.S_ISDIR(old.st_mode):
+                continue
+            fresh.add(name)
+        elif kind == b">":
+            files += 1
+            size += length
+        if old is None:
+            create += what != b"d"  # a new folder is not counted, a file that makes way for one is replaced
+        else:
+            replace += 1
+            old_size += old.st_size if stat.S_ISREG(old.st_mode) else 0
+    return Compare(create, replace, size, old_size, blocked), files
+
+
+def read_compare(raw: Path, dest: str, fetched: bool = False) -> Compare | None:
+    """Reads the compare step's output against the files in `dest`; None = unknown, never a guess."""
+    total = None
+
+    def entries(lines: Iterable[bytes]) -> Iterator[tuple[bytes, bytes, int, bytes]]:
+        nonlocal total
+        for line in lines:
+            line = line.removesuffix(b"\n")
+            if m := TRANSFERRED.fullmatch(line):
+                total = int(re.sub(rb"[,.]", b"", m[1]))
+            if m := ENTRY.fullmatch(line):
+                name = ESCAPED.sub(lambda e: bytes([int(e[1], 8)]), m[4])
+                yield m[1], m[2], int(m[3]), name.rstrip(b"/") if m[2] == b"d" else name
+
     try:
         with open(raw, "rb") as f:
-            for line in f:
-                line = line.removesuffix(b"\n")
-                if m := TRANSFERRED.fullmatch(line):
-                    total = int(re.sub(rb"[,.]", b"", m[1]))
-                if not (m := ENTRY.fullmatch(line)):
-                    continue
-                name = ESCAPED.sub(lambda e: bytes([int(e[1], 8)]), m[4])
-                if m[2] == b"d":
-                    name = name.rstrip(b"/")
-                path = os.fsencode(dest) + b"/" + name
-                old = None if name.rpartition(b"/")[0] in fresh else _lstat(path)
-                if old and stat.S_ISLNK(old.st_mode):
-                    to = os.fsencode(os.readlink(path))
-                    if to.startswith(b"/") or b".." in to.split(b"/"):
-                        blocked = blocked or path.decode("utf-8", "replace")
-                if m[2] == b"d":
-                    if old and stat.S_ISDIR(old.st_mode):
-                        continue
-                    fresh.add(name)
-                elif m[1] == b">":
-                    files += 1
-                    size += int(m[3])
-                if old is None:
-                    create += m[2] != b"d"  # a new folder is not counted, a file that makes way for one is replaced
-                else:
-                    replace += 1
-                    old_size += old.st_size if stat.S_ISREG(old.st_mode) else 0
+            found, files = _count(entries(f), dest, fetched)
     except (OSError, ValueError):
         return None
-    return Compare(create, replace, size, old_size, blocked) if total == files else None
+    return found if total == files else None
+
+
+def read_fetch(objects: list[tuple[str, int]], dest: str) -> Compare | None:
+    """The same from the (name, size) of the objects that a dry run of the fetch would copy."""
+    def plain(m: re.Match) -> str:
+        return m[2] if m[1] else "\x7f" if m[2] == "\u2421" else chr(ord(m[2]) - 0x2400)
+
+    def entries() -> Iterator[tuple[bytes, bytes, int, bytes]]:
+        seen: set[bytes] = set()
+        for shown_name, length in objects:
+            name = os.fsencode(SYMBOL.sub(plain, shown_name))
+            parts = name.split(b"/")
+            for n in range(1, len(parts)):
+                if (folder := b"/".join(parts[:n])) not in seen:
+                    seen.add(folder)
+                    yield b"c", b"d", 0, folder
+            yield b">", b"f", length, name
+
+    try:
+        return _count(entries(), dest, True)[0]
+    except (OSError, ValueError):  # a name that cannot be a file's
+        return None
 
 
 def read_list(raw: Path) -> tuple[int, int] | None:
