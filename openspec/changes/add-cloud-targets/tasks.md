@@ -24,7 +24,7 @@ This change is the 0.9.0 release (roadmap phase 9). It needs `release-0-6` merge
 
 ## 4. Secrets and generated config
 
-- [x] 4.1 Credentials file for cloud targets created with `O_CREAT|O_EXCL`, mode 0600; for the Storage Box store the obscured password obtained from `rclone obscure -` through stdin (or the key-paste fallback from spike 1.4); verify the mode from creation and that a second create fails
+- [x] 4.1 Credentials file for cloud targets created with `O_CREAT|O_EXCL`, mode 0600; for the Storage Box store the obscured password obtained from `rclone obscure -` through stdin (or the key-paste fallback from spike 1.4); verify the mode from creation and that a second create fails (Built differently for the credentials file: a new one is created 0600 with `O_EXCL` under a temporary name and renamed over the old one, so a second save replaces it atomically instead of failing; the run's `rclone.conf` does fail on a second create)
 - [x] 4.2 At run time write `rclone.conf` into the run's temp folder (exclusive, 0600, removed in `finally`, swept at start-up) and substitute `{rclone_config}` only as the value of `--config=`, once; verify a test with a crash that leaves nothing after the sweep
 
 ## 5. rclone policy

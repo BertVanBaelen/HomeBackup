@@ -82,11 +82,11 @@ A **Warning** means that some files could not be copied, for example because a n
 
 ### Restoring without HomeBackup
 
-**Home Assistant is gone.** You need a Home Assistant backup (a `.tar` file) and its encryption key from your *emergency kit*. If HomeBackup copied `/backup`, those `.tar` files are on your drive or share (see below how to read it; inside the `.tar.zst` if that item has *Compress* on).
+**Home Assistant is gone.** You need a Home Assistant backup (a `.tar` file) and its encryption key from your *emergency kit*. If HomeBackup copied `/backup`, those `.tar` files are on your drive, share or cloud storage (see below how to read it; inside the `.tar.zst` if that item has *Compress* on).
 
 1. **Leave the backup drive unplugged, or the NAS off or disconnected,** until step 4 is done. A cloud target cannot be unplugged, and its items catch up as soon as HomeBackup starts: **first block it at the provider** (R2: delete the API token; Storage Box: change the password). After step 4, make a new token or password and enter it in the target.
 2. Install Home Assistant and choose to restore from a backup: upload the `.tar` file and enter the key. The backup must include the HomeBackup add-on.
-3. HomeBackup returns with its items, targets, share passwords and run history, as they were when that backup was made.
+3. HomeBackup returns with its items, targets, share passwords, cloud secrets and run history, as they were when that backup was made.
 4. Open HomeBackup and **switch off every item**. HomeBackup catches up missed schedules as soon as the target is reachable, and a run from empty or older folders would overwrite your good copy.
 5. Connect the drive or NAS, restore from the target as above and check the result.
 6. **Switch on only** the items whose restore ended in *Success*, and those you copied back by hand and checked. Leave every other item off (not ticked, failed, never backed up, your own types): a switched-on item with a missed schedule runs within a minute and overwrites its good copy.
@@ -99,7 +99,7 @@ An item that had never succeeded at the time of that backup shows as *never back
 
 **Immich.** Copy the folders in the item's folder on the target back to your `UPLOAD_LOCATION`, then restore the newest dump from `backups/` with Immich's documented database-restore procedure. A *Recent* item may not hold your whole library. Thumbnails and encoded video are not copied unless *Include thumbnails* was on; Immich can generate them again.
 
-**Reading a USB drive or share on a PC.** An item's folder on the target (*Target path*) is a plain copy of its source.
+**Reading a USB drive, share or cloud storage on a PC.** An item's folder on the target (*Folder on the target*) is a plain copy of its source.
 
 - exFAT, FAT32 and NTFS drives open on Windows and macOS (macOS only reads NTFS). ext4 needs Linux.
 - An SMB share opens from any PC; an NFS share from Linux or from the NAS's own file manager.
@@ -245,17 +245,19 @@ In the bucket's settings, check that a **lifecycle rule** removes incomplete mul
 2. Make a **sub-account** that is limited to one folder, and use that (host `u123456-sub1.your-storagebox.de`, user `u123456-sub1`).
 3. Create the **base folder** (for example `homebackup`) in that account: `sftp -P 23 u123456-sub1@u123456-sub1.your-storagebox.de`, then `mkdir homebackup`. *Test target* fails when it does not exist.
 4. Get the **host key** on a PC: `ssh-keyscan -p 23 u123456-sub1.your-storagebox.de`. Compare its fingerprint (add `| ssh-keygen -lf -` to the command) with the ones Hetzner publishes. Paste the key type and the key, without the host name (`ssh-ed25519 AAAA…`). HomeBackup connects on port 23, and only when the box shows this key.
-5. Switch on **snapshots** of the box. They let you go back when a bad file has overwritten a good one.
+5. In HomeBackup choose *Hetzner Storage Box* and fill in *Host*, *User*, *Password*, *Host key* and *Base folder*.
+6. Switch on **snapshots** of the box. They let you go back when a bad file has overwritten a good one.
 
 **Without rclone:** a Storage Box also works as an ordinary *Network share* target (SMB; switch on SMB support for the box). Add `seal` to the *Extra mount options*, so that the data is encrypted on the way. Not tried either.
 
 ### What runs on a cloud target
 
 - Only **Generic rsync** items. Immich and your own types cannot use a cloud target.
-- **Copy only.** New and changed files are uploaded; nothing is ever deleted there. *Delete on the target* and *Compress* are refused. So the target only grows: files you delete or rename stay until you remove them yourself.
+- **Copy only.** New and changed files are uploaded; nothing is ever deleted there. A file that differs **replaces the copy in the cloud, also when yours is the older one**; R2 keeps no old version. *Delete on the target* and *Compress* are refused. So the target only grows: files you delete or rename stay until you remove them yourself.
 - The item needs its own *Folder on the target*, for example `ha-backups`, and its source must be a folder.
 - Links inside the source are not followed and not copied. Empty folders are not copied.
 - A file that grows while it is uploaded, like Home Assistant's database, does not fail the run, and that copy may not be usable. Home Assistant's own backups (`/backup`) are the safer thing to copy.
+- A file that shrinks during every attempt to upload it fails the run.
 
 ### Time budget and long uploads
 
@@ -275,6 +277,7 @@ If a name is a file on one side and a folder on the other (also an old file that
 - No size on the target and no free space is shown.
 - The Targets page shows *OK* without connecting: *Test target* is the real check. A provider that does not answer fails the run, but that can take several minutes or longer (not measured), and other runs wait meanwhile.
 - Two targets on one Storage Box, one with the main account and one with a sub-account, are not recognised as the same place by the overlap checks.
+- Not tried on aarch64: CI builds the add-on image for amd64 only.
 
 ## When data leaves your network
 
@@ -284,7 +287,7 @@ For an item that goes to the Internet, the item editor and the plan preview show
 
 | The warning | When | Do you have to accept? |
 |---|---|---|
-| The folder holds Home Assistant's secrets in plain text | the source is in `/homeassistant` | yes. Safer: copy `/backup` instead. On a share you can also exclude files with `--exclude=` in the target's rsync flags; a cloud target has no such option |
+| The folder holds Home Assistant's secrets in plain text | the source is in `/homeassistant` | yes. Safer: copy `/backup` instead. On a share you can also exclude files with `--exclude=` in the target's rsync flags, but **not for an item with *Compress* on**: its archive holds every file. A cloud target has no such option |
 | The data travels without encryption | an SMB share without `seal`, or any NFS share | yes. Add `seal` (SMB) |
 | Home Assistant backups are only encrypted when backup encryption is on | the source is in `/backup` | no, check the encryption |
 | These files may be private | any other source | no |
@@ -292,9 +295,9 @@ For an item that goes to the Internet, the item editor and the plan preview show
 **Nothing is blocked**: *Run now* and *Dry run* always work. But where you have to accept, **scheduled runs wait** until you do: *Hold to save and accept* in the item editor, or *Hold to accept* in the plan preview. The Dashboard says which items wait.
 
 - **Items you already had before 0.9.0 keep running**; the Dashboard asks you to confirm.
-- A `homebackup.yaml` that you write by hand without a `version:` line counts as new, so its items wait.
+- In a `homebackup.yaml` that you write by hand without a `version:` line, every item counts as new: those that need your yes wait for it.
 - HomeBackup **asks again** when the item gets another target or source folder, when the target points somewhere else (account, jurisdiction, bucket, host, base folder, share or protocol), or when you remove `seal`.
-- Known limit: a share that you add or change by hand in a config file from before 0.9.0, which 0.9.0 has not saved yet, counts as an existing item. Cloud targets never do.
+- Known limit: in a config file from before 0.9.0 that 0.9.0 has not saved yet, an item that you point at an Internet share by hand counts as one you already had: it keeps running without your yes. This never happens with a cloud target.
 - The log of every backup run to the Internet says that the source leaves your network, and where to.
 
 ## Upgrades, downgrades and backups

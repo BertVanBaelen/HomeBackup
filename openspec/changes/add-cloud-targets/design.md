@@ -70,7 +70,7 @@ DOCS Privacy, `openspec/config.yaml` and the ROADMAP rules change to "no telemet
 What the spec left open, as built. Where a review changed a ruling, the text is the later one. The product owner has not confirmed them (task 13.1).
 
 1. **Unreachable provider.** `--contimeout=10s --low-level-retries=3` are added to the options of D5, `--retries` (3) stays at rclone's default: without them a dead route holds the queue for very long. About 3 minutes for a black hole is calculated, not measured, and a server that accepts and then says nothing is not measured at all. Test target has an overall deadline of 50 s (`lsf` ran over 400 s against a silent S3 stand-in). Cost if wrong: constants.
-2. **Vanishing files are Success, not Warning:** rclone's own second attempt repairs it. A file that changes size during all three attempts still fails the run although the rest was uploaded.
+2. **Vanishing files are Success, not Warning:** rclone's own second attempt repairs it. A file that shrinks during all three attempts still fails the run although the rest was uploaded.
 3. **Exit mapping (changes D7).** 6, 8 and 10 are a Warning only when something was uploaded, or (10) nothing failed besides the budget; errors with nothing uploaded are a Failure, because nothing "partial" happened and a Warning would advance the last good run. Exit 10 is judged by rclone's lines about a failed file or folder, not by its error count, which also holds harmless errors of a clean budget stop. `--max-duration` applies per attempt, so a run with failing files can take about 3 times the budget.
 4. **Environment and stdin.** `real_exec` itself gives every rclone child `{"PATH", "HOME": "/nonexistent"}`; there is no `env` parameter a caller could forget. Only `stdin` became a parameter.
 5. **SFTP port 23**, as in the owner's script.
@@ -87,7 +87,7 @@ What the spec left open, as built. Where a review changed a ruling, the text is 
 16. **`core` is a reserved type id:** it marks HomeBackup's own steps, which skip the type allow-list.
 
 **Where the spec cannot be met as written**
-- *Remedy "exclude the known secret files":* Generic items have no exclude setting and the policy refuses `--exclude`, so for a cloud target the warning can only advise copying HA's encrypted backups. For a share it can name an `--exclude=` in the target's rsync flags.
+- *Remedy "exclude the known secret files":* Generic items have no exclude setting and the policy refuses `--exclude`, so for a cloud target the warning can only advise copying HA's encrypted backups. For a share it can name an `--exclude=` in the target's rsync flags, which does not apply to a compressed item (its tar step has no excludes); the in-app warning text does not say so.
 - *LAN is only a private address, `.local` or a single-label name:* `nas.lan` or `nas.fritz.box` counts as Internet and gets the "unencrypted" warning. Built as specified; DOCS says to use the address or `.local`.
 - *"Fast" failure of an unreachable provider:* see ruling 1.
 - *Image check on both architectures (2.2):* CI builds amd64 only; aarch64 stays open.
