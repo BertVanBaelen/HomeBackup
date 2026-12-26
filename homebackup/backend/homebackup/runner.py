@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from . import archive, cloud
 from .archive import ArchiveError
+from .leaving import look
 from .models import Message, Progress, RunDetail, StepResult, Target
 from .overlap import overlaps
 from .plans import FILE_PLACEHOLDER, PlanError, mountpoint
@@ -134,6 +135,9 @@ class Runner:
                 continue
             if item_id not in self.s.items:  # deleted while queued
                 continue
+            # looked at again: the item or its target may have been edited while it waited. Not run, so it stays due
+            if trigger == "scheduled" and self.s.held(self.s.items[item_id]):
+                continue
             self.current_item = item_id
             self._task = asyncio.create_task(self.execute(item_id, trigger))
             await asyncio.gather(self._task, return_exceptions=True)
@@ -152,6 +156,9 @@ class Runner:
         s.history.save(run)
         log = lambda level, msg: s.history.log(run.id, level, msg, s.clock())
         log("INFO", f"Run started · {trigger} · {item.name}")
+        if leaves := look(item, target):
+            log("INFO" if leaves.state == "note" else "WARN",
+                f"{item.source} leaves your network: to {target.name}, {leaves.where}")
 
         failure: Message | None = plan.error
         notes: list[Message] = []  # type findings that cap the result at Warning

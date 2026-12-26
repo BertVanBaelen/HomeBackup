@@ -47,6 +47,11 @@ class Approve(BaseModel):
     fingerprint: str
 
 
+class Acknowledge(BaseModel):
+    source: str
+    where: str
+
+
 class RunPage(BaseModel):
     runs: list[RunSummary]
     total: int
@@ -107,6 +112,14 @@ def build_api(store: Store) -> APIRouter:
             raise HTTPException(422, "Unknown target")
         except Refused as e:
             raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
+
+    @api.post("/items/{item_id}/acknowledge")
+    def acknowledge(item_id: str, body: Acknowledge) -> Item:
+        item_or_404(item_id)
+        try:
+            return store.acknowledge(item_id, body.source, body.where)
+        except Refused as e:
+            raise HTTPException(409, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.delete("/items/{item_id}", status_code=204)
     def delete_item(item_id: str):

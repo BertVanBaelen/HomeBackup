@@ -21,7 +21,9 @@ from . import fixtures as fx
 from .config import ConfigFile, new_id
 from .entities import Publisher, item_states
 from .history import History
+from .leaving import look
 from .models import (
+    Ack,
     Attention,
     BackupType,
     Check,
@@ -32,6 +34,7 @@ from .models import (
     Item,
     ItemCheck,
     ItemView,
+    Leaving,
     Listing,
     Message,
     Plan,
@@ -212,7 +215,9 @@ class Store:
     def save_item(self, item: Item, item_id: str | None = None) -> Item:
         if item.target_id not in self.targets:
             raise KeyError(item.target_id)
-        item = item.model_copy(update={"id": item_id or new_id("it")})  # the server owns the id, whatever the body says
+        stored = self.items.get(item_id) if item_id else None
+        # the server owns the id and the consent, whatever the body says
+        item = item.model_copy(update={"id": item_id or new_id("it"), "ack": stored.ack if stored else None})
         if e := item_error(item, self.targets[item.target_id]):
             raise Refused(e)
         self.cfg.check_writable()
@@ -223,6 +228,31 @@ class Store:
             items[next(i for i, x in enumerate(items) if x.id == item_id)] = item  # StopIteration -> 404
         self.cfg.save()
         return item
+
+    def leaving(self, item: Item) -> Leaving | None:
+        """What leaves the network with this item, saved or not, judged by the consent that is stored."""
+        target = self.targets.get(item.target_id)
+        saved = self.items.get(item.id)
+        return look(item.model_copy(update={"ack": saved.ack if saved else None}), target) if target else None
+
+    def held(self, item: Item) -> bool:
+        """Data would leave and nobody agreed: no schedule may start this item."""
+        found = self.leaving(item)
+        return found is not None and found.state == "needed"
+
+    def acknowledge(self, item_id: str, source: str, where: str) -> Item:
+        """Records the user's yes to `source` going to `where`; raises Refused when the item is no longer that."""
+        self.cfg.check_writable()
+        items = self.cfg.config.items
+        i = next(i for i, x in enumerate(items) if x.id == item_id)
+        item = items[i]
+        found = self.leaving(item)
+        if found is None or (source, where) != (item.source, found.where):
+            raise Refused(Message(code="leaving_changed"))
+        ack = Ack(target_id=item.target_id, source=source, where=where, at=self.clock())
+        items[i] = item.model_copy(update={"ack": ack})
+        self.cfg.save()
+        return items[i]
 
     def delete_item(self, item_id: str):
         if self.runner.current and self.runner.current.item_id == item_id:
@@ -246,7 +276,7 @@ class Store:
         return ItemView(**item.model_dump(), next_run=self._next_run(item),
                         last_run=next(iter(self.history.for_item(item.id, 1)), None),
                         recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None,
-                        stored=stored)
+                        stored=stored, leaving=self.leaving(item))
 
     def entity_states(self) -> dict[str, dict]:
         """What Home Assistant shows for every item: entity id -> {"state", "attributes"}."""
@@ -302,10 +332,10 @@ class Store:
                         checks += [Check(level="warning", message=Message(**m)) for m in pre["notes"]]
                     if loaded.folders:
                         ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
-                        folders = [Folder(**f) for f in loaded.folders(item.model_dump(), ctx)]
+                        folders = [Folder(**f) for f in loaded.folders(item.model_dump(exclude={"ack"}), ctx)]
                 except PlanError as e:
                     checks.append(Check(level="error", message=Message(code=e.code, params=e.params)))
-        return ItemCheck(checks=checks, schedule_valid=valid,
+        return ItemCheck(checks=checks, schedule_valid=valid, leaving=self.leaving(item),
                          next_runs=self._next_runs(item.schedule, 5) if valid else [],
                          folders=folders or [Folder(path=item.source.rstrip("/") + "/", tag="full")])
 
@@ -337,6 +367,7 @@ class Store:
             if item.compress and any(under(item.source, r) for r in ("/media", "/backup")):
                 plan.notes.append(Check(level="warning", message=Message(code="compress_media")))
             plan.notes += overlaps(self, item)
+            plan.leaving = self.leaving(item)
         return plan
 
     async def check_archive_tools(self):
@@ -366,7 +397,7 @@ class Store:
         if target is None:
             return None
         ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
-        return t.preflight(item.model_dump(), ctx)
+        return t.preflight(item.model_dump(exclude={"ack"}), ctx)
 
     # --- targets -------------------------------------------------------------------------------
     async def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:

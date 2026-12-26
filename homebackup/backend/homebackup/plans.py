@@ -115,7 +115,7 @@ def _mounted_steps(item: Item, target: Target, t: LoadedType, mp: str, cred: str
         raw += _archive_steps(item, mp, dry_run)
     origin = ["core"] * len(raw)
     roles = [s.get("role") or ("mount" if s["argv"][0] == "mount" else None) for s in raw]
-    own = [] if item.compress else t.steps(item.model_dump(), type_ctx(target, mp, dry_run, extra_ctx))
+    own = [] if item.compress else t.steps(item.model_dump(exclude={"ack"}), type_ctx(target, mp, dry_run, extra_ctx))
     raw += own
     origin += [item.type] * len(own)
     roles += [None] * len(own)  # a type never chooses a role: the runner treats "umount" specially

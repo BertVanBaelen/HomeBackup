@@ -31,6 +31,15 @@ class Message(BaseModel):
     params: dict[str, str | int] = {}
 
 
+class Ack(BaseModel):
+    """The user agreed that this item's `source` goes to `where`; `at` None = pending: the item is older than the
+    question."""
+    target_id: str
+    source: str
+    where: str
+    at: datetime | None = None
+
+
 class Item(BaseModel):
     id: str = ""  # assigned by the server on create
     name: str = Field(min_length=1, max_length=64)
@@ -47,6 +56,7 @@ class Item(BaseModel):
     compress: bool = False  # store the source as one tar.zst archive instead of mirroring it (rsync only)
     schedule: str
     hooks: Hooks = Hooks()
+    ack: Ack | None = None  # set by the server only: a value in a request body is ignored
 
     @field_validator("target_path")
     @classmethod
@@ -150,11 +160,20 @@ class Check(BaseModel):
     message: Message
 
 
+class Leaving(BaseModel):
+    """Data that leaves the network (leaving.look); `needed` keeps the schedule from starting the item."""
+    where: str
+    warnings: list[Check]  # strongest first
+    state: Literal["note", "acknowledged", "pending", "needed"]
+    at: datetime | None = None  # when it was acknowledged
+
+
 class Plan(BaseModel):
     steps: list[Step]
     programs: list[str]
     error: Message | None = None
     notes: list[Check] = []  # findings that do not stop the plan: type notes, preflight errors, overlap
+    leaving: Leaving | None = None  # for the preview's banner
 
 
 class Folder(BaseModel):
@@ -167,6 +186,7 @@ class ItemCheck(BaseModel):
     schedule_valid: bool
     next_runs: list[datetime]
     folders: list[Folder]
+    leaving: Leaving | None = None
 
 
 class Stored(BaseModel):
@@ -183,6 +203,7 @@ class ItemView(Item):
     recent: list[Result]  # oldest first, at most 14
     last_success: datetime | None
     stored: Stored | None = None
+    leaving: Leaving | None = None
 
 
 class Progress(BaseModel):

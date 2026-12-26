@@ -8,9 +8,11 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError
 
 from .cloud import target_error
-from .models import Item, Message, Settings, Target
+from .leaving import look
+from .models import Ack, Item, Message, Settings, Target
 
 SCHEMA_VERSION = 3  # bump on every schema change (test_upgrade checks it against a snapshot)
+WARNINGS_SINCE = 3  # the first version that asks before data leaves
 
 
 class ConfigInvalid(Exception):
@@ -51,6 +53,8 @@ class ConfigFile:
                 if problem := target_error(t):
                     self.message = problem
                     raise ValueError(f"target {t.name}: {problem.code}")
+            if type(found) is int and found < WARNINGS_SINCE:
+                _grandfather(cfg)
         except (yaml.YAMLError, ValidationError, ValueError) as e:
             self.error = str(e).splitlines()[0] if isinstance(e, ValidationError) else str(e)
             if isinstance(e, ValidationError):
@@ -115,6 +119,15 @@ def _secret_key(t: Target) -> str:
     """Names what the secret is for, so a target changed by hand in the YAML never sends it elsewhere.
     mount.cifs reads `password=` only."""
     return f"{t.provider}=" if t.kind == "cloud" else "password="
+
+
+def _grandfather(cfg: Config):
+    """Items older than the warnings keep running: each that needs a yes gets one without a date, shown as pending."""
+    targets = {t.id: t for t in cfg.targets}
+    for item in cfg.items:
+        found = look(item, targets[item.target_id])
+        if found and found.state == "needed":
+            item.ack = Ack(target_id=item.target_id, source=item.source, where=found.where)
 
 
 def new_id(prefix: str) -> str:
