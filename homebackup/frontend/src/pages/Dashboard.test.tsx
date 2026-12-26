@@ -211,6 +211,19 @@ describe('cloud and data leaving', () => {
     }
   })
 
+  test('a held item shows that it waits instead of a next run time; a pending one keeps its time', async () => {
+    mockApi({ status: quiet, items: ['needed', 'pending'].map((state, n) =>
+      ({ ...base, id: `x${n}`, name: `item ${n}`, leaving: leaving(state) })) })
+    renderPage(<Dashboard />)
+    const row = async (name: string) => within((await screen.findAllByRole('link', { name }))[0].closest('li')!)
+    const held = await row('item 0')
+    expect(held.getAllByText('Waiting for your acceptance')).toHaveLength(2) // laptop column and phone line
+    expect(held.queryByText(/Tomorrow/)).not.toBeInTheDocument()
+    const pending = await row('item 1')
+    expect(pending.getByText('Tomorrow, 01:30')).toBeInTheDocument()
+    expect(pending.getByText('Next Tomorrow, 01:30')).toBeInTheDocument()
+  })
+
   test('in Dutch', async () => {
     await i18n.changeLanguage('nl')
     mockApi({ status: quiet, items: [{ ...base, leaving: leaving('needed') }] })

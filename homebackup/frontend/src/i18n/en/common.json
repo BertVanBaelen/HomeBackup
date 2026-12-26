@@ -294,7 +294,8 @@
     "preparing": "Preparing: finding and mounting the target…",
     "leaving_needed": "Scheduled runs wait until you accept that this data leaves your network",
     "leaving_pending": "Sends sensitive data out of your network: please confirm",
-    "preparing_cloud": "Preparing the upload…"
+    "preparing_cloud": "Preparing the upload…",
+    "waiting": "Waiting for your acceptance"
   },
   "history": {
     "title": "History",

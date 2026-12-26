@@ -75,6 +75,7 @@
       "--max-duration": "Stop after the time budget of {{n}} h; the next run continues.",
       "--cutoff-mode": "When the budget ends, finish the files already being uploaded.",
       "--dry-run": "Only show what would change. Nothing is copied."
-    }
+    },
+    "waiting": "waiting for your acceptance"
   }
 }

@@ -212,7 +212,8 @@ function ItemRow({ it, route, status, cloud }: { it: ItemView; route: string; st
     : last.ended && last.bytes != null
       // a cloud run's bytes are what it sent: nothing sent is not a size to show
       ? `${duration((+new Date(last.ended) - +new Date(last.started)) / 1000)}${cloud && !last.bytes ? '' : ` · ${bytes(last.bytes)}`}` : ''
-  const next = it.next_run ? dayLabel(new Date(it.next_run), now, tz) : t('dashboard.disabled')
+  const held = !!it.next_run && it.leaving?.state === 'needed' // the schedule passes it by
+  const next = !it.next_run ? t('dashboard.disabled') : held ? t('dashboard.waiting') : dayLabel(new Date(it.next_run), now, tz)
   // what the newest good run left on the target (from the run, not read from the target now); nothing when unknown,
   // and nothing for a cloud target, where it is never measured
   const stored = cloud ? null : it.stored
@@ -301,7 +302,7 @@ function ItemRow({ it, route, status, cloud }: { it: ItemView; route: string; st
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-8 text-[13px]">
           <RunStrip results={it.recent} compact />
           {lastLine}
-          <span className="text-faint">{t('dashboard.next', { when: next })}</span>
+          <span className="text-faint">{held ? next : t('dashboard.next', { when: next })}</span>
         </div>
       </div>
     </li>

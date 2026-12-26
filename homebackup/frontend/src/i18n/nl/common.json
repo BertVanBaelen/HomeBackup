@@ -291,7 +291,8 @@
     "preparing": "Voorbereiden: doel zoeken en koppelen…",
     "leaving_needed": "Geplande runs wachten tot je aanvaardt dat deze gegevens je netwerk verlaten",
     "leaving_pending": "Stuurt gevoelige gegevens buiten je netwerk: bevestig dit",
-    "preparing_cloud": "De upload voorbereiden…"
+    "preparing_cloud": "De upload voorbereiden…",
+    "waiting": "Wacht op je aanvaarding"
   },
   "history": {
     "title": "Geschiedenis",

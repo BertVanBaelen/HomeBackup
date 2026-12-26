@@ -1,6 +1,6 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import i18n from '@/i18n'
-import { api, mockApi, renderPage } from '@/test/render'
+import { api, mockApi, renderPage, testClient } from '@/test/render'
 import { PlanPreview } from './PlanPreview'
 
 beforeAll(() => i18n.changeLanguage('en'))
@@ -175,6 +175,44 @@ describe('a cloud item', () => {
     expect(calls).toEqual([{ call: 'POST items/it5/acknowledge', body: { source: '/homeassistant', where } }])
     vi.useRealTimers()
   })
+
+  // visited before a save in the editor: what is cached is older than the item may be by now
+  const revisit = (slow: string) => {
+    const client = testClient()
+    client.setQueryData(['plan', 'it5'], plan('needed'))
+    client.setQueryData(['item', 'it5'], api['items/it5'])
+    mockApi({ 'items/it5/plan': plan('needed') })
+    const real = fetch
+    let answer!: (r: Response) => void
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      url.endsWith(slow) ? new Promise<Response>((r) => { answer = r }) : real(url, init))
+    renderPage(<PlanPreview />, { path: '/items/:id/plan', url: '/items/it5/plan', client })
+    return (r: Response) => answer(r)
+  }
+
+  test.each([['items/it5/plan', () => plan('needed')], ['items/it5', () => api['items/it5']]])(
+    'no yes while %s is being fetched again', async (slow, body) => {
+      const answer = revisit(slow)
+      const button = await screen.findByRole('button', { name: 'Hold to accept' })
+      expect(button).toBeDisabled()
+      await act(async () => answer(new Response(JSON.stringify(body()))))
+      await waitFor(() => expect(button).toBeEnabled())
+    })
+
+  test('no yes when fetching again failed', async () => {
+    const answer = revisit('items/it5/plan')
+    const button = await screen.findByRole('button', { name: 'Hold to accept' })
+    await act(async () => answer(new Response('{}', { status: 500 })))
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(button).toBeDisabled()
+  })
+
+  test.each([['needed', 'waiting for your acceptance'], ['pending', 'Tomorrow, 01:30']])(
+    'the next run of a %s item', async (state, when) => {
+      mockApi({ items: (api.items as { id: string }[]).map((i) => (i.id === 'it5' ? { ...i, leaving: leaving(state) } : i)) })
+      open('/items/it5/plan')
+      expect(await screen.findByText(`Generic rsync · next run ${when}`)).toBeInTheDocument()
+    })
 
   test('an accepted warning says when, and has no button', async () => {
     mockApi({ 'items/it5/plan': plan('acknowledged', '2026-11-08T10:00:00+01:00') })

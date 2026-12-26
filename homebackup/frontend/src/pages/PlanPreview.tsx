@@ -60,8 +60,10 @@ export function PlanPreview() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const plan = usePlan(id).data
-  const item = useItem(id).data
+  const planQuery = usePlan(id)
+  const itemQuery = useItem(id)
+  const plan = planQuery.data
+  const item = itemQuery.data
   const status = useStatus().data
   const settings = useSettings().data
   const view = useItems().data?.find((i) => i.id === id)
@@ -80,8 +82,11 @@ export function PlanPreview() {
     navigate(run ? `/runs/${run.run_id}` : '/')
   }
   const blocked = !!plan.error
-  const next = view?.next_run && status
-    ? dayLabel(new Date(view.next_run), new Date(status.now), status.time_zone) : t('plan.not_scheduled')
+  // the warnings come with the plan, the source with the item: a yes needs both to be current
+  const stale = [planQuery, itemQuery].some((q) => q.isFetching || q.isError)
+  const next = !view?.next_run || !status ? t('plan.not_scheduled')
+    : view.leaving?.state === 'needed' ? t('plan.waiting') // held: the schedule passes it by
+    : dayLabel(new Date(view.next_run), new Date(status.now), status.time_zone)
   const steps = plan.steps
   const commands = steps.filter((s) => s.argv.length > 0).length
   const coreSteps = steps.filter((s) => s.origin === 'core').map((s) => s.n)
@@ -130,7 +135,7 @@ export function PlanPreview() {
       ) : (
         <>
           {plan.leaving && (
-            <LeavingBanner leaving={plan.leaving}
+            <LeavingBanner leaving={plan.leaving} disabled={stale}
               onConfirm={() => accept.mutate({ id, source: item.source, where: plan.leaving!.where })} />
           )}
           {accept.error && <p role="alert" className="m-0 text-fail">{t('leaving.failed', { error: accept.error.message })}</p>}
