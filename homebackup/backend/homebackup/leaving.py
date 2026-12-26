@@ -8,6 +8,7 @@ from .models import Check, Item, Leaving, Message, Target
 from .policy import under
 
 NEEDS_ACK = {"leaving_homeassistant", "leaving_plaintext", "leaving_plaintext_nfs"}  # any other warning is a note
+UNENCRYPTED = " (not encrypted)"
 
 
 def target_class(t: Target) -> Literal["local", "lan", "internet"]:
@@ -34,7 +35,7 @@ def where(t: Target) -> str:
     """Where the data goes, as the user agrees to it: another bucket or host, or losing `seal`, is another place."""
     if t.kind == "cloud":
         return "/".join(cloud.place(t))
-    return f"{t.protocol}://{t.host}/{t.share}" + (" (not encrypted)" if _plaintext(t) else "")
+    return f"{t.protocol}://{t.host}/{t.share}" + (UNENCRYPTED if _plaintext(t) else "")
 
 
 def _check(level: str, code: str, **params) -> Check:
@@ -57,7 +58,8 @@ def look(item: Item, t: Target) -> Leaving | None:
     here, ack = where(t), item.ack
     if not any(w.message.code in NEEDS_ACK for w in warnings):
         state = "note"
-    elif ack and (ack.target_id, ack.source, ack.where) == (t.id, item.source, here):
+    # a yes for the unencrypted place also covers it encrypted, never the other way round
+    elif ack and (ack.target_id, ack.source) == (t.id, item.source) and ack.where in (here, here + UNENCRYPTED):
         state = "acknowledged" if ack.at else "pending"
     else:
         state = "needed"

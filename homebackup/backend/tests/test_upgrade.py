@@ -12,6 +12,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 from helpers import drain
+from test_cloud_target import R2
 
 from homebackup.config import SCHEMA_VERSION, Config
 from homebackup.history import History
@@ -187,3 +188,16 @@ def test_a_current_or_hand_written_file_asks_first(tmp_path, version):
     internet_nas(tmp_path, version)
     store = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
     assert states(store)["it5"] == "needed" and not any(i.ack for i in store.items.values())
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_cloud_item_in_an_older_file_is_new_and_asks_first(tmp_path, version):
+    """No version 1 or 2 install had cloud targets: one in such a file was added by hand, for this version."""
+    data = yaml.safe_load((FIXTURES / "homebackup-0.8.0.yaml").read_text(encoding="utf-8"))
+    data["version"] = version
+    data["targets"].append({"id": "tg_r2", **R2})
+    next(i for i in data["items"] if i["id"] == "it5")["target_id"] = "tg_r2"  # the config folder
+    (tmp_path / "homebackup.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    store = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
+    assert states(store)["it5"] == "needed" and store.items["it5"].ack is None
+    assert store.held(store.items["it5"])

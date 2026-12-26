@@ -130,6 +130,18 @@ def test_a_new_name_or_schedule_does_not_ask_again():
     assert leaving.look(changed, CLOUD.model_copy(update={"name": "new"})).state == "acknowledged"
 
 
+def test_a_yes_covers_the_same_place_encrypted_and_never_unencrypted():
+    plain = share()
+    agreed = consented(item(plain), plain)
+    found = leaving.look(agreed, SEALED)  # the user followed the warning's own advice
+    assert (found.state, found.at, found.where) == ("acknowledged", NOW, f"smb://{BOX_HOST}/backup")
+    assert leaving.look(consented(item(plain), plain, at=None), SEALED).state == "pending"
+    assert leaving.look(consented(item(SEALED), SEALED), plain).state == "needed"
+    for change in ({"source": "/homeassistant/www"}, {"target_id": "tg_other"}):  # these still compare exactly
+        now = SEALED.model_copy(update={"id": change.get("target_id", SEALED.id)})
+        assert leaving.look(agreed.model_copy(update=change), now).state == "needed"
+
+
 # --- saving and acknowledging ---------------------------------------------------------------------
 BODY = {"name": "ha", "source": "/homeassistant", "target_id": "tg_net", "target_path": "ha", "schedule": "0 3 * * *"}
 FORGED = {"target_id": "tg_net", "source": "/homeassistant", "where": PLAIN, "at": "2026-01-01T00:00:00Z"}

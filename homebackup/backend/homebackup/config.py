@@ -122,11 +122,13 @@ def _secret_key(t: Target) -> str:
 
 
 def _grandfather(cfg: Config):
-    """Items older than the warnings keep running: each that needs a yes gets one without a date, shown as pending."""
+    """Items older than the warnings keep running: each that needs a yes gets one without a date, shown as pending.
+    Not on a cloud target: no older version had those, so such an item was added by hand and is new."""
     targets = {t.id: t for t in cfg.targets}
     for item in cfg.items:
-        found = look(item, targets[item.target_id])
-        if found and found.state == "needed":
+        target = targets[item.target_id]
+        found = look(item, target)
+        if target.kind != "cloud" and found and found.state == "needed":
             item.ack = Ack(target_id=item.target_id, source=item.source, where=found.where)
 
 
