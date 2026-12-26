@@ -17,7 +17,7 @@ from croniter import croniter
 
 from . import fixtures as fx
 from . import ha
-from .cloud import target_error
+from .cloud import obscure, secret_error, target_error
 from .config import ConfigFile, new_id
 from .entities import Publisher, item_states
 from .history import History
@@ -64,6 +64,11 @@ class InUse(Exception):
 
 class BadPath(Exception):
     pass
+
+
+def _identity(t: Target) -> tuple:
+    """A saved secret belongs to this: a NAS password never goes to a provider, or the other way round."""
+    return t.kind, t.provider, t.protocol
 
 
 class Refused(Exception):
@@ -357,23 +362,39 @@ class Store:
         return t.preflight(item.model_dump(), ctx)
 
     # --- targets -------------------------------------------------------------------------------
-    def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:
+    async def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:
+        """Raises KeyError when the target was deleted meanwhile."""
         self.cfg.check_writable()
-        if e := target_error(t):
+        secret = t.password
+        if e := target_error(t) or (secret_error(t, secret) if secret else None):
             raise Refused(e)
+        if secret and t.kind == "cloud" and t.provider == "hetzner_storagebox":
+            secret = await obscure(self.exec, secret)
+            if secret is None:
+                raise Refused(Message(code="cloud_secret_failed"))
+            self.cfg.check_writable()  # the config may have been reloaded meanwhile
         data = t.model_dump(exclude={"password", "id"})
         targets = self.cfg.config.targets
         if target_id is None:
             target = Target(**data, id=new_id("tg"))
             targets.append(target)
         else:
-            idx = next(i for i, x in enumerate(targets) if x.id == target_id)
+            idx = next((i for i, x in enumerate(targets) if x.id == target_id), None)
+            if idx is None:
+                raise KeyError(target_id)
             target = Target(**data, id=target_id)
+            if _identity(targets[idx]) != _identity(target):  # before the save: it may fail halfway
+                self.cfg.delete_password(target_id)
             targets[idx] = target
         self.cfg.save()
-        if t.password:
-            self.cfg.set_password(target, t.password)
+        if secret:
+            self.cfg.set_password(target, secret)
         return target
+
+    def _stored_secret(self, t: Target) -> str | None:
+        """The saved secret, if it was saved for the same kind of target as `t` is (now, perhaps unsaved)."""
+        saved = self.targets.get(t.id)
+        return self.cfg.secret(t.id) if saved and _identity(saved) == _identity(t) else None
 
     def delete_target(self, target_id: str):
         if any(i.target_id == target_id for i in self.items.values()):
@@ -415,7 +436,7 @@ class Store:
         probe = Target(**t.model_dump(exclude={"password", "id"}), id=f"test-{uuid.uuid4().hex[:6]}")
         if t.password:
             self.cfg.set_password(probe, t.password)
-        cred = self.cfg.cred_path(t.id if t.id and not t.password else probe.id)
+        cred = self.cfg.cred_path(t.id if not t.password and self._stored_secret(t) is not None else probe.id)
         mp = mountpoint(self.mount_root, probe)
         sink: list[str] = []
         device, mounted = None, False

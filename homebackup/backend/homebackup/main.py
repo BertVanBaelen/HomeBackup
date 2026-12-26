@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -170,18 +171,20 @@ def build_api(store: Store) -> APIRouter:
         return await store.target_views()
 
     @api.post("/targets", status_code=201)
-    def create_target(t: TargetIn) -> Target:
+    async def create_target(t: TargetIn) -> Target:
         try:
-            return store.save_target(t)
+            return await store.save_target(t)
         except Refused as e:
             raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.put("/targets/{target_id}")
-    def update_target(target_id: str, t: TargetIn) -> Target:
+    async def update_target(target_id: str, t: TargetIn) -> Target:
         if target_id not in store.targets:
             raise HTTPException(404, "Target not found")
         try:
-            return store.save_target(t, target_id)
+            return await store.save_target(t, target_id)
+        except KeyError:
+            raise HTTPException(404, "Target not found") from None
         except Refused as e:
             raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
 
@@ -335,6 +338,11 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
     @app.exception_handler(ConfigInvalid)
     async def config_invalid(_: Request, e: ConfigInvalid):
         return JSONResponse({"detail": {"code": "config_invalid", "error": str(e)}}, status_code=409)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_: Request, e: RequestValidationError):
+        # FastAPI's own answer repeats the request, a typed password included
+        return JSONResponse({"detail": [{k: err[k] for k in ("type", "loc", "msg")} for err in e.errors()]}, status_code=422)
 
     app.include_router(build_api(store))
     if static_dir:

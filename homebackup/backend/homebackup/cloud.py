@@ -1,15 +1,20 @@
-"""What is specific to a cloud target (Cloudflare R2, Hetzner Storage Box): validation and derived addresses.
+"""What is specific to a cloud target (Cloudflare R2, Hetzner Storage Box): validation, derived addresses and the
+generated rclone config.
 
 The endpoint is derived, never typed, so a target cannot point a root process at a LAN host or the Supervisor.
 Always `re.fullmatch`: `$` would let a trailing newline through, into the generated config.
 """
 
+import os
 import posixpath
 import re
+from pathlib import Path
 
 from .models import Item, Message, Target
+from .system import Exec, _create_exclusive
 
-TEXT = r"[^\x00-\x1f\x7f-\x9f]+"  # any text without control characters
+SFTP_PORT = 23
+TEXT = r"[^\x00-\x1f\x7f-\x9f\ud800-\udfff]+"  # any text without control characters or half characters (not UTF-8)
 BOX_USER = r"u[0-9]+(-sub[0-9]+)?"
 FIELDS = {  # provider -> (field, pattern, code)
     "cloudflare": (("account_id", r"[0-9a-f]{32}", "cloud_account"),
@@ -68,6 +73,49 @@ def prefix(item: Item) -> str:
 
 def remote_path(t: Target, rel: str = "") -> str:
     return f"hb:{_base(t)}/{rel}" if rel else f"hb:{_base(t)}"
+
+
+def s3_url(t: Target) -> str:
+    return f"https://{address(t)}"
+
+
+def config_text(t: Target, secret: str, known_hosts: str) -> str:
+    """rclone.conf with the one remote `hb`; `secret` is what the credentials file holds (a storage box: obscured)."""
+    if t.provider == "cloudflare":
+        rows = {"type": "s3", "provider": "Cloudflare", "access_key_id": t.username, "secret_access_key": secret,
+                "endpoint": s3_url(t), "no_check_bucket": "true"}
+    else:
+        kind = t.host_key.split(" ")[0]
+        rows = {"type": "sftp", "host": t.host, "port": str(SFTP_PORT), "user": t.username, "pass": secret,
+                "known_hosts_file": known_hosts,  # without it rclone connects without checking the host key
+                # without it rclone may negotiate another of the server's keys than the pinned one, and refuse that
+                "host_key_algorithms": "rsa-sha2-512 rsa-sha2-256" if kind == "ssh-rsa" else kind,
+                "shell_type": "none", "md5sum_command": "none", "sha1sum_command": "none", "disable_hashcheck": "true"}
+    for key, value in rows.items():
+        if not re.fullmatch(TEXT, value):  # a line break would add options, and some of those run programs
+            raise ValueError(f"rclone config: {key} must be one line of text")
+    return "[hb]\n" + "".join(f"{key} = {value}\n" for key, value in rows.items())
+
+
+def write_config(t: Target, secret: str, folder: Path) -> None:
+    known_hosts = folder / "known_hosts"
+    files = {folder / "rclone.conf": config_text(t, secret, known_hosts.as_posix())}
+    if t.provider == "hetzner_storagebox":
+        files[known_hosts] = f"[{t.host}]:{SFTP_PORT} {t.host_key}\n"
+    for path, text in files.items():
+        with os.fdopen(_create_exclusive(str(path)), "wb") as f:
+            f.write(text.encode())
+
+
+def with_config(argv: list[str], folder: Path) -> list[str]:
+    return [f"--config={folder.as_posix()}/rclone.conf" if a == "--config={rclone_config}" else a for a in argv]
+
+
+async def obscure(exec: Exec, secret: str) -> str | None:
+    """The form in which rclone reads a password from its config (reversible: not encryption), or None."""
+    lines: list[str] = []
+    code = await exec(["rclone", "obscure", "-"], lines.append, stdin=secret.encode())
+    return lines[-1] if code == 0 and lines and re.fullmatch(r"[A-Za-z0-9_-]{22,}", lines[-1]) else None
 
 
 def budget(t: Target) -> int:

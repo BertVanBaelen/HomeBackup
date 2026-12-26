@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
-from .cloud import prefix
+from .cloud import TEXT, prefix
 from .models import Capture, Item, Message, Plan, Step, Target
 from .policy import TYPE_PROGRAMS, find_error, rsync_error, source_ok, tar_error, under
 from .system import ALLOWED
@@ -45,7 +45,7 @@ def item_error(item: Item, target: Target) -> Message | None:
         return Message(code="cloud_delete")
     if item.compress:
         return Message(code="cloud_compress")
-    if not prefix(item):  # never the whole bucket or base folder
+    if not re.fullmatch(TEXT, prefix(item)):  # empty would be the whole bucket or base folder
         return Message(code="cloud_path")
     return None
 

@@ -1,5 +1,6 @@
 """Cloud targets: validation, derived addresses, item rules and the config version guard (add-cloud-targets 3.1-3.3)."""
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -68,7 +69,7 @@ def test_r2_secret(secret, ok):
 
 @pytest.mark.parametrize("secret,ok", [
     ("p", True), ('-pä ss"% wörd', True),
-    ("", False), ("a\nb", False), ("a\x00b", False), ("tab\t", False), ("del\x7f", False),
+    ("", False), ("a\nb", False), ("a\x00b", False), ("tab\t", False), ("del\x7f", False), ("half\ud800", False),
 ])
 def test_storage_box_password(secret, ok):
     assert cloud.secret_error(target(BOX), secret) == (None if ok else Message(code="cloud_secret"))
@@ -111,6 +112,12 @@ def test_prefix(path, prefix):
     assert cloud.prefix(item(target_path=path)) == prefix
 
 
+@pytest.mark.parametrize("path", ["a/../..", "..", "../x", "a/..", "a\\..\\.."])
+def test_a_target_path_never_climbs(path):
+    with pytest.raises(ValidationError):  # cloud.prefix relies on it: normpath("a/../..") is ".."
+        item(target_path=path)
+
+
 # --- items on a cloud target ------------------------------------------------------------------
 @pytest.mark.parametrize("fields,code,params", [
     ({"delete": True}, "cloud_delete", {}),
@@ -119,6 +126,8 @@ def test_prefix(path, prefix):
     ({"type": "copy-excluding"}, "cloud_type", {"type": "copy-excluding"}),
     ({"target_path": "/"}, "cloud_path", {}),
     ({"target_path": "."}, "cloud_path", {}),
+    ({"target_path": "docs\n"}, "cloud_path", {}),
+    ({"target_path": "a\x7f/b"}, "cloud_path", {}),
     # the order in which they are named
     ({"type": "immich", "delete": True, "compress": True, "target_path": "/"}, "cloud_type", {"type": "immich"}),
     ({"delete": True, "compress": True, "target_path": "/"}, "cloud_delete", {}),
@@ -126,7 +135,7 @@ def test_prefix(path, prefix):
 ])
 def test_items_a_cloud_target_refuses(store, client, fields, code, params):
     store.types = store.types | load_approved(Path(__file__).parent / "fixtures" / "types")
-    box = store.save_target(TargetIn(**BOX))
+    box = asyncio.run(store.save_target(TargetIn(**BOX)))
     refused, want = item(box.id, **fields), Message(code=code, params=params)
     before = store.cfg.path.read_bytes()
 
@@ -144,7 +153,7 @@ def test_items_a_cloud_target_refuses(store, client, fields, code, params):
 
 
 def test_a_plain_item_on_a_cloud_target_is_saved(store):
-    box = store.save_target(TargetIn(**BOX))
+    box = asyncio.run(store.save_target(TargetIn(**BOX)))
     saved = store.save_item(item(box.id, target_path="./docs//x/"))
     assert store.reload_config().valid
     assert store.items[saved.id] == saved and store.targets[box.id] == box
@@ -193,7 +202,7 @@ def test_an_invalid_cloud_target_is_not_saved(store, client):
     assert store.cfg.path.read_bytes() == before and len(store.targets) == 3
     assert [p.name for p in store.cfg.secrets_dir.iterdir()] == ["tg3.cred"]
 
-    box = store.save_target(TargetIn(**BOX))
+    box = asyncio.run(store.save_target(TargetIn(**BOX)))
     before = store.cfg.path.read_bytes()
     r = client.put(f"/api/v1/targets/{box.id}", json={**BOX, "folder": "a/../b"})
     assert r.status_code == 422 and r.json()["detail"] == {"code": "cloud_folder", "params": {}}
@@ -202,7 +211,7 @@ def test_an_invalid_cloud_target_is_not_saved(store, client):
 
 # --- downgrade ---------------------------------------------------------------------------------
 def test_an_older_add_on_leaves_a_file_with_a_cloud_target_alone(tmp_path, store, monkeypatch):
-    box = store.save_target(TargetIn(**BOX))
+    box = asyncio.run(store.save_target(TargetIn(**BOX)))
     store.save_item(item(box.id))
     raw = (tmp_path / "homebackup.yaml").read_bytes()
     monkeypatch.setattr("homebackup.config.SCHEMA_VERSION", 2)  # 0.8.0 reads up to 2

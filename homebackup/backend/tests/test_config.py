@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sys
 
@@ -10,8 +11,9 @@ from homebackup.store import Store
 
 
 def test_roundtrip_and_restart(tmp_path, store):
-    saved = store.save_target(TargetIn(name="nas2", kind="share", protocol="smb", host="nas", share="b",
-                                       username="u", password="s3cret", rsync_flags="-rt", min_free_bytes=0))
+    saved = asyncio.run(store.save_target(TargetIn(
+        name="nas2", kind="share", protocol="smb", host="nas", share="b", username="u", password="s3cret",
+        rsync_flags="-rt", min_free_bytes=0)))
     raw = (tmp_path / "homebackup.yaml").read_text()
     assert "nas2" in raw and "s3cret" not in raw and "time_zone" not in raw
     again = Store.demo(tmp_path, rsync_seconds=0, start_running=False)  # same folder: a restart

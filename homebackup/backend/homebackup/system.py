@@ -249,6 +249,9 @@ class FakeExec:
             if dev:
                 on_line(dev.device)
             return 0 if dev else 2
+        if argv == ["rclone", "obscure", "-"]:
+            on_line(f"OBSCURED-0000000000000000-{len(stdin or b'')}")
+            return 0
         if prog == "mount":
             return 0 if Path(argv[-1]).is_dir() else 32  # like real mount: the mount point must exist
         if prog == "df":

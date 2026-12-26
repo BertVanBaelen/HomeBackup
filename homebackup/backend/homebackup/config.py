@@ -83,6 +83,14 @@ class ConfigFile:
     def has_password(self, target_id: str) -> bool:
         return self.cred_path(target_id).exists()
 
+    def secret(self, target_id: str) -> str | None:
+        """What set_password stored, or None."""
+        try:
+            text = self.cred_path(target_id).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        return text.partition("\npassword=")[2].removesuffix("\n")
+
     def set_password(self, target: Target, password: str):
         """Writes a mount.cifs credentials file, readable by the add-on only: created 0600 under a temporary name
         (never written first and chmodded later), then renamed over the old one."""
