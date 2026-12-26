@@ -26,7 +26,7 @@ FIELDS = {  # provider -> (field, pattern, code)
                             "cloud_host_key")),
 }
 
-WARNING_EXITS = {6, 8, 10}  # rclone: some files not copied / a transfer limit / --max-duration reached
+WARNING_EXITS = {6, 8, 10}  # if any file was copied: some were not / a transfer limit / --max-duration reached
 ERRORS = [(re.compile(pattern), code) for pattern, code in (  # the first one that matches any line wins
     # before "directory not found": it is the source that is gone, not the bucket
     ("Local file system at", "cloud_source_missing"),

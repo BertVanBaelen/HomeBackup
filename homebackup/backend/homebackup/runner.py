@@ -330,14 +330,9 @@ class Runner:
                     # nothing is ever deleted, and what the target holds in total is not known: no stored_bytes
                     run.files, run.bytes, run.deleted = stats.get("files", 0), stats.get("bytes", 0), 0
                     run.exit_code = code
-                    if code == 10 and cloud.uploads_failed(stats, lines):  # the budget's exit code hides those errors
-                        if run.files:
-                            notes.insert(0, Message(code="rclone_partial", params={"exit_code": code}))
-                        else:
-                            failure = cloud.problem(target, lines, code)
-                    elif code == 10:
+                    if code == 10 and not cloud.uploads_failed(stats, lines):  # its exit code hides other errors
                         notes.insert(0, Message(code="cloud_budget", params={"hours": cloud.budget(target)}))
-                    elif code in cloud.WARNING_EXITS:
+                    elif code in cloud.WARNING_EXITS and run.files:  # with nothing uploaded it is not partial
                         notes.insert(0, Message(code="rclone_partial", params={"exit_code": code}))
                     elif code != 0:
                         failure = cloud.problem(target, lines, code)

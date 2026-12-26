@@ -156,10 +156,8 @@ def test_a_dry_run_says_so(store):
 
 @pytest.mark.parametrize("code,status,message", [
     (0, "success", None),
-    (6, "warning", Message(code="rclone_partial", params={"exit_code": 6})),
-    (8, "warning", Message(code="rclone_partial", params={"exit_code": 8})),
     (10, "warning", Message(code="cloud_budget", params={"hours": 6})),
-    *[(c, "failure", Message(code="rclone_failed", params={"exit_code": c})) for c in (1, 2, 3, 4, 5, 7, 9, 143)],
+    *[(c, "failure", Message(code="rclone_failed", params={"exit_code": c})) for c in (1, 2, 3, 4, 5, 6, 7, 8, 9, 143)],
 ])
 def test_the_copy_decides_the_result(store, code, status, message):
     _, it = add(store)
@@ -202,6 +200,21 @@ def test_the_time_budget_does_not_hide_failed_uploads(store, entries, status, co
     assert (r.status, r.message, r.exit_code) == (status, Message(code=code, params=params), 10)
     good = store.history.newest(it.id, good=True)
     assert (good.id if good else None) == (r.id if status == "warning" else None)
+
+
+@pytest.mark.parametrize("exit_code", [6, 8])
+@pytest.mark.parametrize("entries,status,code", [
+    ([READ_ONLY, stats(errors=1, transfers=7)], "warning", "rclone_partial"),
+    ([READ_ONLY, stats(errors=1)], "failure", "rclone_failed"),
+    ([DENIED, stats(errors=1)], "failure", "cloud_credentials"),
+])
+def test_a_partial_exit_needs_a_file_that_was_uploaded(store, exit_code, entries, status, code):
+    _, it = add(store)
+    prints(store, exit_code, *entries)
+    r = run(store, it)
+    params = {} if code == "cloud_credentials" else {"exit_code": exit_code}
+    assert (r.status, r.message) == (status, Message(code=code, params=params))
+    assert (store.history.newest(it.id, good=True) is not None) == (status == "warning")
 
 
 def test_a_copy_that_cannot_start_is_a_failure(store):
