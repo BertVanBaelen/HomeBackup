@@ -1,13 +1,13 @@
 schema: spec-driven
 
 context: |
-  HomeBackup is a Home Assistant add-on (rsync-based backups of HA data, Immich and media to USB drives and SMB/NFS shares).
+  HomeBackup is a Home Assistant add-on (backups of HA data, Immich and media: rsync to USB drives and SMB/NFS shares, rclone to Cloudflare R2 and a Hetzner Storage Box).
   It is opened only through HA Ingress (sidebar panel / Open Web UI), so the app has no auth of its own and must work under the Ingress base path.
   Stack: Python 3.12 backend (FastAPI), React + TypeScript + Vite frontend, Tailwind + shadcn/ui with the Kokonut UI registry.
   UI source of truth: the HomeBackup UI design canvas (Dashboard, Item editor, Plan preview, Run details, History, Targets, Settings, Logo).
   Theme follows HA light/dark; UI ships in English and Dutch.
-  Commands are executed as argument lists, never through a shell; allowed programs: mount, umount, blkid, df, rsync, find. HomeBackup only writes to a source during a restore that you confirm.
-  Nothing leaves the HA host: no telemetry, no outside requests at runtime (fonts and assets are bundled).
+  Commands are executed as argument lists, never through a shell; allowed programs: mount, umount, blkid, df, rsync, find, tar, rclone (backup types: rsync and find only). HomeBackup only writes to a source during a restore that you confirm.
+  No telemetry; outside connections only to storage endpoints you configure (fonts and assets are bundled).
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.

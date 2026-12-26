@@ -58,6 +58,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{item_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge */
+        post: operations["acknowledge_api_v1_items__item_id__acknowledge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/check": {
         parameters: {
             query?: never;
@@ -444,6 +461,28 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Ack
+         * @description The user agreed that this item's `source` goes to `where`; `at` None = pending: the item is older than the
+         *     question.
+         */
+        Ack: {
+            /** Target Id */
+            target_id: string;
+            /** Source */
+            source: string;
+            /** Where */
+            where: string;
+            /** At */
+            at?: string | null;
+        };
+        /** Acknowledge */
+        Acknowledge: {
+            /** Source */
+            source: string;
+            /** Where */
+            where: string;
+        };
         /** Approve */
         Approve: {
             /** Fingerprint */
@@ -619,6 +658,7 @@ export interface components {
             schedule: string;
             /** @default {} */
             hooks: components["schemas"]["Hooks"];
+            ack?: components["schemas"]["Ack"] | null;
         };
         /** ItemCheck */
         ItemCheck: {
@@ -630,6 +670,7 @@ export interface components {
             next_runs: string[];
             /** Folders */
             folders: components["schemas"]["Folder"][];
+            leaving?: components["schemas"]["Leaving"] | null;
         };
         /** ItemView */
         ItemView: {
@@ -681,6 +722,7 @@ export interface components {
             schedule: string;
             /** @default {} */
             hooks: components["schemas"]["Hooks"];
+            ack?: components["schemas"]["Ack"] | null;
             /** Next Run */
             next_run: string | null;
             last_run: components["schemas"]["RunSummary"] | null;
@@ -689,6 +731,24 @@ export interface components {
             /** Last Success */
             last_success: string | null;
             stored?: components["schemas"]["Stored"] | null;
+            leaving?: components["schemas"]["Leaving"] | null;
+        };
+        /**
+         * Leaving
+         * @description Data that leaves the network (leaving.look); `needed` keeps the schedule from starting the item.
+         */
+        Leaving: {
+            /** Where */
+            where: string;
+            /** Warnings */
+            warnings: components["schemas"]["Check"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "note" | "acknowledged" | "pending" | "needed";
+            /** At */
+            at?: string | null;
         };
         /** Listing */
         Listing: {
@@ -746,6 +806,7 @@ export interface components {
              * @default []
              */
             notes: components["schemas"]["Check"][];
+            leaving?: components["schemas"]["Leaving"] | null;
         };
         /** Progress */
         Progress: {
@@ -1023,7 +1084,7 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace" | "compare" | "list" | "extract" | "copy") | null;
+            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace" | "compare" | "list" | "extract" | "copy" | "fetch") | null;
             /** Item Id */
             item_id?: string | null;
             title: components["schemas"]["Message"];
@@ -1049,7 +1110,7 @@ export interface components {
             /** Origin */
             origin: string;
             /** Role */
-            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace" | "compare" | "list" | "extract" | "copy") | null;
+            role?: ("mount" | "umount" | "fstype" | "sweep" | "archive" | "verify" | "replace" | "compare" | "list" | "extract" | "copy" | "fetch") | null;
             /** Item Id */
             item_id?: string | null;
             title: components["schemas"]["Message"];
@@ -1110,7 +1171,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "drive" | "share";
+            kind: "drive" | "share" | "cloud";
             /** Filesystem */
             filesystem?: string | null;
             /** Find By */
@@ -1130,10 +1191,30 @@ export interface components {
              * @default
              */
             mount_options: string;
-            /** Rsync Flags */
+            /**
+             * Rsync Flags
+             * @default
+             */
             rsync_flags: string;
-            /** Min Free Bytes */
+            /**
+             * Min Free Bytes
+             * @default 0
+             */
             min_free_bytes: number;
+            /** Provider */
+            provider?: ("cloudflare" | "hetzner_storagebox") | null;
+            /** Account Id */
+            account_id?: string | null;
+            /** Jurisdiction */
+            jurisdiction?: ("default" | "eu" | "fedramp") | null;
+            /** Bucket */
+            bucket?: string | null;
+            /** Host Key */
+            host_key?: string | null;
+            /** Folder */
+            folder?: string | null;
+            /** Budget Hours */
+            budget_hours?: number | null;
         };
         /** TargetIn */
         TargetIn: {
@@ -1148,7 +1229,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "drive" | "share";
+            kind: "drive" | "share" | "cloud";
             /** Filesystem */
             filesystem?: string | null;
             /** Find By */
@@ -1168,10 +1249,30 @@ export interface components {
              * @default
              */
             mount_options: string;
-            /** Rsync Flags */
+            /**
+             * Rsync Flags
+             * @default
+             */
             rsync_flags: string;
-            /** Min Free Bytes */
+            /**
+             * Min Free Bytes
+             * @default 0
+             */
             min_free_bytes: number;
+            /** Provider */
+            provider?: ("cloudflare" | "hetzner_storagebox") | null;
+            /** Account Id */
+            account_id?: string | null;
+            /** Jurisdiction */
+            jurisdiction?: ("default" | "eu" | "fedramp") | null;
+            /** Bucket */
+            bucket?: string | null;
+            /** Host Key */
+            host_key?: string | null;
+            /** Folder */
+            folder?: string | null;
+            /** Budget Hours */
+            budget_hours?: number | null;
             /** Password */
             password?: string | null;
         };
@@ -1208,7 +1309,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "drive" | "share";
+            kind: "drive" | "share" | "cloud";
             /** Filesystem */
             filesystem?: string | null;
             /** Find By */
@@ -1228,10 +1329,30 @@ export interface components {
              * @default
              */
             mount_options: string;
-            /** Rsync Flags */
+            /**
+             * Rsync Flags
+             * @default
+             */
             rsync_flags: string;
-            /** Min Free Bytes */
+            /**
+             * Min Free Bytes
+             * @default 0
+             */
             min_free_bytes: number;
+            /** Provider */
+            provider?: ("cloudflare" | "hetzner_storagebox") | null;
+            /** Account Id */
+            account_id?: string | null;
+            /** Jurisdiction */
+            jurisdiction?: ("default" | "eu" | "fedramp") | null;
+            /** Bucket */
+            bucket?: string | null;
+            /** Host Key */
+            host_key?: string | null;
+            /** Folder */
+            folder?: string | null;
+            /** Budget Hours */
+            budget_hours?: number | null;
             /** Password Set */
             password_set: boolean;
             status: components["schemas"]["TargetStatus"];
@@ -1421,6 +1542,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_api_v1_items__item_id__acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Acknowledge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -46,6 +46,8 @@ class Scheduler:
             devices = []
         for _, item in due:
             try:
+                if s.held(item):  # stays due, so it runs on the first tick after the user agrees
+                    continue
                 # a missing drive or share keeps the item due, so it runs once the target appears
                 if (await s.target_status(s.targets[item.target_id], devices)).ok:
                     s.runner.request(item.id, "scheduled")

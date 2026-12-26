@@ -1,7 +1,7 @@
 {
   "targets": {
     "title": "Targets",
-    "subline": "The drives and network shares your backups are written to.",
+    "subline": "The drives, network shares and cloud storage your backups are written to.",
     "new": "New target",
     "list": "Targets",
     "kind_drive": "USB drive · {{fs}}",
@@ -70,6 +70,31 @@
     "saving": "Saving…",
     "sheet_hint": "Fill it in, test it, then save.",
     "empty_title": "No targets yet",
-    "empty_body": "Add a USB drive or a network share first. Every backup item writes to a target."
+    "empty_body": "Add a USB drive, a network share or cloud storage first. Every backup item writes to a target.",
+    "cloud": "Cloud",
+    "provider": "Provider",
+    "cloudflare": "Cloudflare R2",
+    "storagebox": "Hetzner Storage Box",
+    "account_id": "Account ID",
+    "account_hint": "32 characters, from your Cloudflare dashboard.",
+    "jurisdiction": "Jurisdiction",
+    "jurisdiction_default": "Default",
+    "jurisdiction_eu": "European Union (EU)",
+    "jurisdiction_fedramp": "FedRAMP",
+    "bucket": "Bucket",
+    "key_id": "Access key ID",
+    "secret_key": "Secret access key",
+    "secret_set": "Secret is set — leave empty to keep it",
+    "secret_hint": "Kept in the add-on's private config. It cannot be read back here, only replaced.",
+    "endpoint": "Endpoint",
+    "box_user": "User",
+    "host_key": "Host key",
+    "host_key_hint": "Type and key without the host name, for example “ssh-ed25519 AAAA…”. HomeBackup connects only when the Storage Box shows this key.",
+    "base_folder": "Base folder",
+    "base_folder_hint": "The folder on the Storage Box for the backups, for example homebackup.",
+    "budget": "Time budget (hours)",
+    "budget_hint": "A run stops after this many hours and the next one continues. A run with failing files can take up to about 3 times as long.",
+    "test_hint_cloud": "Lists the folder, writes a test file and deletes it.",
+    "test_cloud": "Listed, wrote and deleted a test file"
   }
 }

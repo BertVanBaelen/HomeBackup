@@ -41,6 +41,7 @@
     "log_lines": "Logregels",
     "no_log": "Voor deze run is geen log bewaard.",
     "no_match": "Geen regels gevonden.",
-    "ended": "De run is klaar: {{result}}."
+    "ended": "De run is klaar: {{result}}.",
+    "exit_code_rclone": "rclone-exitcode {{code}}"
   }
 }

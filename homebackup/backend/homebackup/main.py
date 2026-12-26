@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -44,6 +45,11 @@ class TypeSource(BaseModel):
 
 class Approve(BaseModel):
     fingerprint: str
+
+
+class Acknowledge(BaseModel):
+    source: str
+    where: str
 
 
 class RunPage(BaseModel):
@@ -106,6 +112,14 @@ def build_api(store: Store) -> APIRouter:
             raise HTTPException(422, "Unknown target")
         except Refused as e:
             raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
+
+    @api.post("/items/{item_id}/acknowledge")
+    def acknowledge(item_id: str, body: Acknowledge) -> Item:
+        item_or_404(item_id)
+        try:
+            return store.acknowledge(item_id, body.source, body.where)
+        except Refused as e:
+            raise HTTPException(409, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.delete("/items/{item_id}", status_code=204)
     def delete_item(item_id: str):
@@ -170,14 +184,22 @@ def build_api(store: Store) -> APIRouter:
         return await store.target_views()
 
     @api.post("/targets", status_code=201)
-    def create_target(t: TargetIn) -> Target:
-        return store.save_target(t)
+    async def create_target(t: TargetIn) -> Target:
+        try:
+            return await store.save_target(t)
+        except Refused as e:
+            raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.put("/targets/{target_id}")
-    def update_target(target_id: str, t: TargetIn) -> Target:
+    async def update_target(target_id: str, t: TargetIn) -> Target:
         if target_id not in store.targets:
             raise HTTPException(404, "Target not found")
-        return store.save_target(t, target_id)
+        try:
+            return await store.save_target(t, target_id)
+        except KeyError:
+            raise HTTPException(404, "Target not found") from None
+        except Refused as e:
+            raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.delete("/targets/{target_id}", status_code=204)
     def delete_target(target_id: str):
@@ -309,7 +331,7 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
         if sched:
             sched.cancel()
 
-    # No /docs: Swagger UI loads from a CDN and the add-on makes no outside requests.
+    # No /docs: Swagger UI loads from a CDN, and the UI loads nothing from outside.
     # the add-on version comes from the image build (Dockerfile ARG BUILD_VERSION); outside the image it is unknown
     app = FastAPI(title="HomeBackup", version=os.environ.get("BUILD_VERSION") or "0.0.0-dev", openapi_url="/api/v1/openapi.json",
                   docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -329,6 +351,11 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
     @app.exception_handler(ConfigInvalid)
     async def config_invalid(_: Request, e: ConfigInvalid):
         return JSONResponse({"detail": {"code": "config_invalid", "error": str(e)}}, status_code=409)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_: Request, e: RequestValidationError):
+        # FastAPI's own answer repeats the request, a typed password included
+        return JSONResponse({"detail": [{k: err[k] for k in ("type", "loc", "msg")} for err in e.errors()]}, status_code=422)
 
     app.include_router(build_api(store))
     if static_dir:

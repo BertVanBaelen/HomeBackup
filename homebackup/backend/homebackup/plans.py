@@ -6,13 +6,14 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
+from .cloud import TEXT, copy_argv, place, prefix, remote_path
 from .models import Capture, Item, Message, Plan, Step, Target
-from .policy import TYPE_PROGRAMS, find_error, rsync_error, source_ok, tar_error, under
+from .policy import TYPE_PROGRAMS, find_error, rclone_error, rsync_error, source_ok, tar_error, under
 from .system import ALLOWED
 from .typeload import LoadedType, PlanError, load_types
 
 __all__ = ["BUILTIN_TYPES", "FILE_PLACEHOLDER", "LoadedType", "PlanError", "build_plan", "compress_error",
-           "load_types", "mountpoint", "type_ctx"]
+           "item_error", "load_types", "mountpoint", "type_ctx"]
 
 BUILTIN_TYPES = Path(__file__).parent / "types"
 FILE_PLACEHOLDER = re.compile(r"^\{file:(\w+)\}$")
@@ -31,6 +32,21 @@ def compress_error(item: Item, target: Target) -> Message | None:
         return Message(code="compress_item_id", params={"id": item.id})
     if target.kind == "drive" and target.filesystem == "vfat":  # no file over 4 GiB
         return Message(code="compress_vfat", params={"filesystem": "vfat", "target": target.name})
+    return None
+
+
+def item_error(item: Item, target: Target) -> Message | None:
+    """Why this item cannot go to this target, or None."""
+    if target.kind != "cloud":
+        return compress_error(item, target)
+    if item.type != "rsync":
+        return Message(code="cloud_type", params={"type": item.type})
+    if item.delete:
+        return Message(code="cloud_delete")
+    if item.compress:
+        return Message(code="cloud_compress")
+    if not re.fullmatch(TEXT, prefix(item)):  # empty would be the whole bucket or base folder
+        return Message(code="cloud_path")
     return None
 
 
@@ -86,6 +102,27 @@ def type_ctx(target: Target, mp: str, dry_run: bool, extra: dict | None = None) 
             "list_dir": _no_listing, "first_file": lambda path: False, **(extra or {})}
 
 
+def _mounted_steps(item: Item, target: Target, t: LoadedType, mp: str, cred: str, dry_run: bool,
+                   extra_ctx: dict | None) -> tuple[list[dict], list[str], list[str | None]]:
+    """A drive or a share: mount, free space, the copy, unmount -> (steps, origins, roles)."""
+    raw = _core_before(target, mp, cred)
+    if item.compress and target.kind == "drive" and target.filesystem in ("auto", "", None):
+        # so the runner can refuse vfat (no file over 4 GiB) once the mounted drive says what it is
+        raw.append({"title": {"code": "step_fstype"}, "why": {"code": "why_fstype"}, "role": "fstype",
+                    "argv": ["blkid", "-s", "TYPE", "-o", "value", "{device}"]})
+    raw.append({"title": {"code": "step_df"}, "why": {"code": "why_df"}, "argv": ["df", "--output=avail", "-B1", mp]})
+    if item.compress:  # the core writes the archive: the type's own copy step is not emitted
+        raw += _archive_steps(item, mp, dry_run)
+    origin = ["core"] * len(raw)
+    roles = [s.get("role") or ("mount" if s["argv"][0] == "mount" else None) for s in raw]
+    own = [] if item.compress else t.steps(item.model_dump(exclude={"ack"}), type_ctx(target, mp, dry_run, extra_ctx))
+    raw += own
+    origin += [item.type] * len(own)
+    roles += [None] * len(own)  # a type never chooses a role: the runner treats "umount" specially
+    raw.append({"title": {"code": "step_umount"}, "why": {"code": "why_umount"}, "argv": ["umount", mp]})
+    return raw, [*origin, "core"], [*roles, "umount"]
+
+
 def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_root: Path, cred: str,
                dry_run: bool = False, extra_ctx: dict | None = None) -> Plan:
     mp = mountpoint(mount_root, target)
@@ -101,28 +138,17 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
             return refuse(Message(code="type_not_approved", params={"type": item.type}))
         reason = {"reason": m.error.code, **m.error.params} if m.error else {}
         return refuse(Message(code="type_broken", params={"type": item.type, **reason}))
-    if e := compress_error(item, target):
+    if e := item_error(item, target):
         return refuse(e)
-    raw = _core_before(target, mp, cred)
-    if item.compress and target.kind == "drive" and target.filesystem in ("auto", "", None):
-        # so the runner can refuse vfat (no file over 4 GiB) once the mounted drive says what it is
-        raw.append({"title": {"code": "step_fstype"}, "why": {"code": "why_fstype"}, "role": "fstype",
-                    "argv": ["blkid", "-s", "TYPE", "-o", "value", "{device}"]})
-    raw.append({"title": {"code": "step_df"}, "why": {"code": "why_df"}, "argv": ["df", "--output=avail", "-B1", mp]})
-    if item.compress:  # the core writes the archive: the type's own copy step is not emitted
-        raw += _archive_steps(item, mp, dry_run)
-    origin = ["core"] * len(raw)
-    roles = [s.get("role") or ("mount" if s["argv"][0] == "mount" else None) for s in raw]
-    try:
-        own = [] if item.compress else t.steps(item.model_dump(), type_ctx(target, mp, dry_run, extra_ctx))
-    except PlanError as e:  # the choke point turns everything a type does wrong into one of these
-        return refuse(Message(code=e.code, params=e.params))
-    raw += own
-    origin += [item.type] * len(own)
-    roles += [None] * len(own)  # a type never chooses a role: the runner treats "umount" specially
-    raw.append({"title": {"code": "step_umount"}, "why": {"code": "why_umount"}, "argv": ["umount", mp]})
-    origin.append("core")
-    roles.append("umount")
+    if target.kind == "cloud":  # nothing to mount, and the type has no say: one copy, the core's own
+        raw = [{"title": {"code": "step_cloud_copy"}, "argv": copy_argv(target, item, dry_run),
+                "why": {"code": "why_cloud_copy", "params": {"place": "/".join(place(target))}}}]
+        origin, roles = ["core"], [None]
+    else:
+        try:
+            raw, origin, roles = _mounted_steps(item, target, t, mp, cred, dry_run, extra_ctx)
+        except PlanError as e:  # the choke point turns everything a type does wrong into one of these
+            return refuse(Message(code=e.code, params=e.params))
 
     steps = []
     captured: set[str] = set()
@@ -144,6 +170,9 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
         if argv and argv[0] == "find" and (e := find_error(argv, item.source)):
             return refuse(e)
         if argv and argv[0] == "tar" and (e := tar_error(argv, posixpath.normpath(item.source), mp)):
+            return refuse(e)
+        if argv and argv[0] == "rclone" and (e := rclone_error(argv, remote_path(target, prefix(item)),
+                                                               posixpath.normpath(item.source))):
             return refuse(e)
         for i, a in enumerate(argv):
             if m := FILE_PLACEHOLDER.match(a):

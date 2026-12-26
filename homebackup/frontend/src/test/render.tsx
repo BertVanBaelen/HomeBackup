@@ -26,9 +26,11 @@ export function mockApi(overrides: Record<string, unknown> = {}) {
   return calls
 }
 
+export const testClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
 /** Renders a page inside the app's providers; `path`/`url` set the route (e.g. '/items/:id', '/items/it5'). */
-export function renderPage(ui: ReactNode, { path = '/', url = '/' }: { path?: string; url?: string } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+export function renderPage(ui: ReactNode, { path = '/', url = '/', client: qc = testClient() }:
+  { path?: string; url?: string; client?: QueryClient } = {}) {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[url]}>

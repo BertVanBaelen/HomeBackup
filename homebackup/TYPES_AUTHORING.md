@@ -45,7 +45,7 @@ def steps(item, ctx):
 
 | Key | Rule |
 |---|---|
-| `id` | required; `^[a-z][a-z0-9_-]{1,31}$`; must equal the folder name; `rsync` and `immich` are built in and cannot be used |
+| `id` | required; `^[a-z][a-z0-9_-]{1,31}$`; must equal the folder name; `rsync` and `immich` are built in, `core` is HomeBackup's own, and none of the three can be used |
 | `name` | required; 1 to 40 characters; shown on the card |
 | `version` | optional string or number; shown in Settings |
 | `description` | optional; at most 200 characters; shown on the card |

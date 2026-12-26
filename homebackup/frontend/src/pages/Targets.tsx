@@ -3,7 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
-  type TargetIn, type TargetTest, type TargetView,
+  type ApiError, type TargetIn, type TargetTest, type TargetView,
   fieldErrors, useDeleteTarget, useDevices, useItems, useSaveTarget, useTargets, useTestTarget,
 } from '@/api/client'
 import { EmptyState } from '@/components/hb/EmptyState'
@@ -28,10 +28,21 @@ const UNITS = { MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 }
 type Unit = keyof typeof UNITS
 
 const pill = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-[18px] font-semibold no-underline'
-const input = 'min-h-11 w-full rounded-[10px] border border-field-line bg-field px-3 text-foreground'
+const input = 'min-h-11 w-full rounded-[10px] border border-field-line bg-field px-3 text-foreground aria-invalid:border-fail'
 const mono = 'font-mono text-[13.5px]'
+const grid = 'grid grid-cols-[repeat(auto-fit,minmax(min(180px,100%),1fr))] gap-4'
+const PROVIDER = { cloudflare: 'targets.cloudflare', hetzner_storagebox: 'targets.storagebox' } as const
+/** The field a refused save is about, by the message's code. */
+const CODE_FIELD: Record<string, string> = {
+  cloud_account: 'account_id', cloud_bucket: 'bucket', cloud_key_id: 'username', cloud_host: 'host', cloud_user: 'username',
+  cloud_host_key: 'host_key', cloud_folder: 'folder', cloud_secret: 'password',
+}
 
-const presetKey = (f: TargetIn) => (f.kind === 'drive' ? f.filesystem : f.protocol) ?? ''
+const presetKey = (f: TargetIn) => (f.kind === 'drive' ? f.filesystem : f.kind === 'share' ? f.protocol : '') ?? ''
+/** Whose `host`, `username` and typed secret the form holds; a drive has none of them. */
+const owner = (f?: TargetIn) => (f?.kind === 'cloud' ? f.provider : f?.kind === 'share' ? 'share' : null)
+/** A saved secret belongs to this (as on the server): saving something else forgets it. */
+const identity = (f: TargetIn) => `${f.kind} ${f.kind === 'cloud' ? f.provider : f.kind === 'share' ? f.protocol : ''}`
 
 export function Targets() {
   const { t } = useTranslation()
@@ -80,16 +91,17 @@ export function Targets() {
 function Card({ x, current, used, onRestore }: { x: TargetView; current: boolean; used: string[]; onRestore: () => void }) {
   const { t } = useTranslation()
   const s = x.status
-  const kind = x.kind === 'drive'
-    ? t('targets.kind_drive', { fs: FS[x.filesystem ?? ''] ?? x.filesystem })
-    : t('targets.kind_share', { proto: (x.protocol ?? '').toUpperCase() })
-  const ident = x.kind === 'share'
-    ? (x.protocol === 'nfs' ? `${x.host}:${x.share}` : `//${x.host}/${x.share}`)
-    : t(x.find_by === 'label' ? 'targets.ident_label' : 'targets.ident_uuid', { v: x.ident })
-  const line = s.ok
-    ? [t(x.kind === 'drive' ? 'targets.plugged_in' : 'targets.reachable'), s.device,
+  const cloud = x.kind === 'cloud'
+  const kind = x.kind === 'drive' ? t('targets.kind_drive', { fs: FS[x.filesystem ?? ''] ?? x.filesystem })
+    : x.kind === 'share' ? t('targets.kind_share', { proto: (x.protocol ?? '').toUpperCase() })
+    : t(PROVIDER[x.provider ?? 'cloudflare'])
+  const ident = x.kind === 'drive' ? t(x.find_by === 'label' ? 'targets.ident_label' : 'targets.ident_uuid', { v: x.ident })
+    : x.kind === 'share' ? (x.protocol === 'nfs' ? `${x.host}:${x.share}` : `//${x.host}/${x.share}`)
+    : x.provider === 'cloudflare' ? x.bucket : `${x.host}/${x.folder}`
+  // a cloud target's status makes no connection: nothing to claim beyond "OK"
+  const line = !s.ok ? msg(s.problem) : cloud ? t('targets.ok')
+    : [t(x.kind === 'drive' ? 'targets.plugged_in' : 'targets.reachable'), s.device,
         s.free_bytes != null && t('targets.free', { size: bytes(s.free_bytes) })].filter(Boolean).join(' · ')
-    : msg(s.problem)
 
   return (
     <li>
@@ -108,7 +120,7 @@ function Card({ x, current, used, onRestore }: { x: TargetView; current: boolean
         <span className="font-mono text-[12.5px] text-soft [overflow-wrap:anywhere]">{ident}</span>
         <span className={cn('flex items-start gap-2 font-semibold', s.ok ? 'text-ok' : 'text-fail')}>
           <StatusIcon status={s.ok ? 'success' : 'failure'} size={18} className="mt-px" />
-          <span className="sr-only">{t(s.ok ? 'targets.ok' : 'targets.problem')}: </span>
+          {!(cloud && s.ok) && <span className="sr-only">{t(s.ok ? 'targets.ok' : 'targets.problem')}: </span>}
           <span>{line}</span>
         </span>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -152,25 +164,58 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
   const [f, setF] = useState<TargetIn>(() => {
     if (!target) return BLANK
     const { status: _s, used_by: _u, password_set: _p, ...rest } = target
-    return rest
+    return rest.kind === 'cloud' ? { ...rest, budget_hours: rest.budget_hours ?? 6 } : rest
   })
   const [password, setPassword] = useState('')
+  const [held, setHeld] = useState(() => owner(f) ?? 'share')
   const [[amount, unit], setSize] = useState(() => toUnit(f.min_free_bytes))
   const errs = fieldErrors(save.error)
-  const set = (patch: Partial<TargetIn>) => setF((cur) => {
-    const next = { ...cur, ...patch }
-    const p = PRESET[presetKey(next)]
-    return p && presetKey(next) !== presetKey(cur) ? { ...next, rsync_flags: p } : next
+  const bad = CODE_FIELD[((save.error as ApiError | null)?.detail as { code?: string } | undefined)?.code ?? '']
+  const describe = (name: string) => ({
+    'aria-invalid': !!errs[name] || bad === name || undefined,
+    'aria-describedby': [`tg-${name}-hint`, errs[name] && `tg-${name}-err`, bad === name && 'tg-error'].filter(Boolean).join(' '),
   })
+  // the drive or share the rsync flags belong to: a look at Cloud, which has none, does not reset them
+  const [flagsOf, setFlagsOf] = useState(() => presetKey(f))
+  const set = (patch: Partial<TargetIn>) => {
+    const key = presetKey({ ...f, ...patch })
+    if (key) setFlagsOf(key)
+    setF((cur) => ({ ...cur, ...patch, ...(key !== flagsOf && PRESET[key] ? { rsync_flags: PRESET[key] } : {}) }))
+  }
+  // another kind or provider: what was typed or saved for the previous one does not go along, the secret least of all
+  const switchTo = (patch: Partial<TargetIn>) => {
+    test.reset()
+    save.reset()
+    const who = owner({ ...f, ...patch })
+    if (who && who !== held) {
+      setHeld(who)
+      setPassword('')
+      const saved = owner(target) === who ? target : undefined
+      patch = { ...patch, host: saved?.host ?? '', username: saved?.username ?? '' }
+    }
+    set(patch)
+  }
   const smb = f.kind === 'share' && f.protocol === 'smb'
-  const body = (): TargetIn => ({
+  const r2 = f.provider === 'cloudflare'
+  const kept = !!target?.password_set && identity(target) === identity(f)
+  const endpoint = f.account_id
+    && `https://${f.account_id}${f.jurisdiction && f.jurisdiction !== 'default' ? `.${f.jurisdiction}` : ''}.r2.cloudflarestorage.com`
+  // only the fields of this kind and provider, the rest null: nothing left over from another choice is sent
+  const body = (): TargetIn => f.kind === 'cloud' ? {
+    id: f.id, name: f.name, kind: f.kind, provider: f.provider, username: f.username, budget_hours: f.budget_hours,
+    account_id: r2 ? f.account_id : null, jurisdiction: r2 ? f.jurisdiction ?? 'default' : null, bucket: r2 ? f.bucket : null,
+    host: r2 ? null : f.host, host_key: r2 ? null : f.host_key, folder: r2 ? null : f.folder,
+    filesystem: null, find_by: null, ident: null, protocol: null, share: null, mount_options: '', rsync_flags: '', min_free_bytes: 0,
+    ...(password ? { password } : {}),
+  } : {
     ...f,
     min_free_bytes: Math.round(amount * UNITS[unit]),
+    provider: null, account_id: null, jurisdiction: null, bucket: null, host_key: null, folder: null, budget_hours: null,
     ...(f.kind === 'drive'
       ? { protocol: null, host: null, share: null, username: null }
       : { filesystem: null, find_by: null, ident: null, username: smb ? f.username : null }),
     ...(smb && password ? { password } : {}),
-  })
+  }
   const key = presetKey(f)
   const isPreset = PRESET[key] === f.rsync_flags
   const presetName = f.kind === 'drive' ? FS[key] : key.toUpperCase()
@@ -186,7 +231,7 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <button type="button" disabled={test.isPending} onClick={() => test.mutate(body())}
             className={`${pill} border border-line2 bg-transparent text-foreground`}>{t('targets.test')}</button>
-          <span className="text-[13px] text-faint max-sm:hidden">{t('targets.test_hint')}</span>
+          <span className="text-[13px] text-faint max-sm:hidden">{t(f.kind === 'cloud' ? 'targets.test_hint_cloud' : 'targets.test_hint')}</span>
         </div>
         <TestLine pending={test.isPending} r={test.data} error={test.error} kind={f.kind} />
       </div>
@@ -206,12 +251,15 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
         <div className="flex flex-col items-end gap-1">
           <div className="flex gap-2">
             <button type="button" onClick={back} className={`${pill} border-0 bg-transparent text-soft`}>{t('targets.cancel')}</button>
-            <button type="button" disabled={save.isPending} onClick={() => save.mutate(body(), { onSuccess: back })}
+            <button type="button" disabled={save.isPending}
+              onClick={() => save.mutate(body(), { onSuccess: () => { setPassword(''); back() } })}
               className={`${pill} border-0 bg-brand px-6 text-white`}>
               {save.isPending ? t('targets.saving') : t('targets.save')}
             </button>
           </div>
-          {save.error && Object.keys(errs).length === 0 && <span role="alert" className="text-[13px] text-fail">{save.error.message}</span>}
+          {save.error && Object.keys(errs).length === 0 && (
+            <span id="tg-error" role="alert" className="text-[13px] text-fail">{save.error.message}</span>
+          )}
         </div>
       </div>
     </div>
@@ -226,10 +274,12 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
         </Field>
 
         <Seg label={t('targets.type')} group={t('targets.type_group')} value={f.kind}
-          options={[{ value: 'drive', label: t('targets.drive') }, { value: 'share', label: t('targets.share') }]}
-          onChange={(kind) => set(kind === 'drive'
+          options={[{ value: 'drive', label: t('targets.drive') }, { value: 'share', label: t('targets.share') },
+            { value: 'cloud', label: t('targets.cloud') }]}
+          onChange={(kind) => switchTo(kind === 'drive'
             ? { kind, filesystem: f.filesystem ?? 'exfat', find_by: f.find_by ?? 'uuid', ident: f.ident ?? '' }
-            : { kind, protocol: f.protocol ?? 'smb', host: f.host ?? '', share: f.share ?? '' })} />
+            : kind === 'share' ? { kind, protocol: f.protocol ?? 'smb', host: f.host ?? '', share: f.share ?? '' }
+            : { kind, provider: f.provider ?? 'cloudflare', budget_hours: f.budget_hours ?? 6 })} />
 
         {f.kind === 'drive' ? (
           <>
@@ -254,12 +304,12 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
               {errs.filesystem && <span className="text-[13px] text-fail">{errs.filesystem}</span>}
             </div>
           </>
-        ) : (
+        ) : f.kind === 'share' ? (
           <>
             <Seg label={t('targets.protocol')} value={f.protocol ?? 'smb'}
               options={[{ value: 'smb', label: 'SMB' }, { value: 'nfs', label: 'NFS' }]}
               onChange={(protocol) => set({ protocol })} />
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(180px,100%),1fr))] gap-4">
+            <div className={grid}>
               <Field label={t('targets.host')} error={errs.host}>
                 <input type="text" className={input} value={f.host ?? ''} onChange={(e) => set({ host: e.target.value })} />
               </Field>
@@ -269,14 +319,14 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
             </div>
             {smb && (
               <div className="flex flex-col gap-1.5">
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(180px,100%),1fr))] gap-4">
+                <div className={grid}>
                   <Field label={t('targets.username')} error={errs.username}>
                     <input type="text" autoComplete="off" className={input} value={f.username ?? ''}
                       onChange={(e) => set({ username: e.target.value })} />
                   </Field>
                   <Field label={t('targets.password')} error={errs.password}>
                     <input type="password" autoComplete="new-password" className={input} value={password}
-                      placeholder={target?.password_set ? t('targets.password_set') : undefined}
+                      placeholder={kept ? t('targets.password_set') : undefined}
                       onChange={(e) => setPassword(e.target.value)} />
                   </Field>
                 </div>
@@ -284,8 +334,75 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
               </div>
             )}
           </>
+        ) : (
+          <>
+            <Seg label={t('targets.provider')} value={f.provider ?? 'cloudflare'}
+              options={[{ value: 'cloudflare', label: t(PROVIDER.cloudflare) }, { value: 'hetzner_storagebox', label: t(PROVIDER.hetzner_storagebox) }]}
+              onChange={(provider) => switchTo({ provider })} />
+            {r2 ? (
+              <>
+                <Field name="account_id" label={t('targets.account_id')} hint={t('targets.account_hint')} error={errs.account_id}>
+                  <input type="text" autoComplete="off" spellCheck={false} className={cn(input, mono)} value={f.account_id ?? ''}
+                    onChange={(e) => set({ account_id: e.target.value })} {...describe('account_id')} />
+                </Field>
+                <div className={grid}>
+                  <Select label={t('targets.jurisdiction')} value={f.jurisdiction ?? 'default'}
+                    options={(['default', 'eu', 'fedramp'] as const).map((j) => ({ value: j, label: t(`targets.jurisdiction_${j}`) }))}
+                    onChange={(v) => set({ jurisdiction: v as TargetIn['jurisdiction'] })} />
+                  <Field name="bucket" label={t('targets.bucket')} error={errs.bucket}>
+                    <input type="text" autoComplete="off" spellCheck={false} className={cn(input, mono)} value={f.bucket ?? ''}
+                      onChange={(e) => set({ bucket: e.target.value })} {...describe('bucket')} />
+                  </Field>
+                </div>
+                {endpoint && (
+                  <p className="m-0 flex flex-col gap-1">
+                    <span className="font-semibold">{t('targets.endpoint')}</span>
+                    <span className={cn(mono, 'text-soft [overflow-wrap:anywhere]')}>{endpoint}</span>
+                  </p>
+                )}
+                <Field name="username" label={t('targets.key_id')} error={errs.username}>
+                  <input type="text" autoComplete="off" spellCheck={false} className={cn(input, mono)} value={f.username ?? ''}
+                    onChange={(e) => set({ username: e.target.value })} {...describe('username')} />
+                </Field>
+              </>
+            ) : (
+              <div className={grid}>
+                <Field name="host" label={t('targets.host')} error={errs.host}>
+                  <input type="text" autoComplete="off" spellCheck={false} className={cn(input, mono)} value={f.host ?? ''}
+                    onChange={(e) => set({ host: e.target.value })} {...describe('host')} />
+                </Field>
+                <Field name="username" label={t('targets.box_user')} error={errs.username}>
+                  <input type="text" autoComplete="off" spellCheck={false} className={cn(input, mono)} value={f.username ?? ''}
+                    onChange={(e) => set({ username: e.target.value })} {...describe('username')} />
+                </Field>
+              </div>
+            )}
+            <Field name="password" label={t(r2 ? 'targets.secret_key' : 'targets.password')} hint={t('targets.secret_hint')}
+              error={errs.password}>
+              <input type="password" autoComplete="new-password" className={input} value={password}
+                placeholder={kept ? t(r2 ? 'targets.secret_set' : 'targets.password_set') : undefined}
+                onChange={(e) => setPassword(e.target.value)} {...describe('password')} />
+            </Field>
+            {!r2 && (
+              <>
+                <Field name="host_key" label={t('targets.host_key')} hint={t('targets.host_key_hint')} error={errs.host_key}>
+                  <input type="text" autoComplete="off" spellCheck={false} className={cn(input, mono)} value={f.host_key ?? ''}
+                    onChange={(e) => set({ host_key: e.target.value })} {...describe('host_key')} />
+                </Field>
+                <Field name="folder" label={t('targets.base_folder')} hint={t('targets.base_folder_hint')} error={errs.folder}>
+                  <input type="text" autoComplete="off" spellCheck={false} className={cn(input, mono)} value={f.folder ?? ''}
+                    onChange={(e) => set({ folder: e.target.value })} {...describe('folder')} />
+                </Field>
+              </>
+            )}
+            <Field name="budget_hours" label={t('targets.budget')} hint={t('targets.budget_hint')} error={errs.budget_hours}>
+              <input type="number" min={1} max={168} className={cn(input, 'w-28')} value={f.budget_hours ?? ''}
+                onChange={(e) => set({ budget_hours: e.target.value ? Number(e.target.value) : null })} {...describe('budget_hours')} />
+            </Field>
+          </>
         )}
 
+        {f.kind !== 'cloud' && <>
         <Field label={t('targets.mount_options')} error={errs.mount_options}>
           <input type="text" className={cn(input, mono)} value={f.mount_options} onChange={(e) => set({ mount_options: e.target.value })} />
         </Field>
@@ -316,6 +433,7 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
           </div>
           {errs.min_free_bytes && <span className="text-[13px] text-fail">{errs.min_free_bytes}</span>}
         </div>
+        </>}
       </div>
     </Sheet>
   )
@@ -326,10 +444,9 @@ function TestLine({ pending, r, error, kind }: { pending: boolean; r?: TargetTes
   if (pending) return <span role="status" className="text-faint">{t('targets.testing')}</span>
   if (error) return <span role="status" className="font-semibold text-fail">{error.message}</span>
   if (!r) return null
-  const text = r.ok
-    ? [t(kind === 'drive' ? 'targets.test_drive' : 'targets.test_share', { device: r.device }),
+  const text = !r.ok ? msg(r.problem) : kind === 'cloud' ? t('targets.test_cloud')
+    : [t(kind === 'drive' ? 'targets.test_drive' : 'targets.test_share', { device: r.device }),
         r.free_bytes != null && t('targets.free', { size: bytes(r.free_bytes) })].filter(Boolean).join(' · ')
-    : msg(r.problem)
   return (
     <span role="status" className={cn('flex items-start gap-2 font-semibold', r.ok ? 'text-ok' : 'text-fail')}>
       <StatusIcon status={r.ok ? 'success' : 'failure'} size={18} className="mt-px" />
@@ -339,15 +456,18 @@ function TestLine({ pending, r, error, kind }: { pending: boolean; r?: TargetTes
   )
 }
 
-function Field({ label, hint, error, children }: { label: ReactNode; hint?: string; error?: string; children: ReactNode }) {
+/** `name`: gives the error and the hint the ids that `describe` points the input at. */
+function Field({ name, label, hint, error, children }: {
+  name?: string; label: ReactNode; hint?: string; error?: string; children: ReactNode
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <label className="flex flex-col gap-1.5">
         <span className="font-semibold">{label}</span>
         {children}
       </label>
-      {error && <span className="text-[13px] text-fail">{error}</span>}
-      {hint && <span className="text-[13px] text-faint">{hint}</span>}
+      {error && <span id={name && `tg-${name}-err`} className="text-[13px] text-fail">{error}</span>}
+      {hint && <span id={name && `tg-${name}-hint`} className="text-[13px] text-faint">{hint}</span>}
     </div>
   )
 }

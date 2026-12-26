@@ -1,7 +1,44 @@
 {
- "version": 2,
+ "version": 3,
  "schema": {
   "$defs": {
+   "Ack": {
+    "description": "The user agreed that this item's `source` goes to `where`; `at` None = pending: the item is older than the\nquestion.",
+    "properties": {
+     "target_id": {
+      "title": "Target Id",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "where": {
+      "title": "Where",
+      "type": "string"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "At"
+     }
+    },
+    "required": [
+     "target_id",
+     "source",
+     "where"
+    ],
+    "title": "Ack",
+    "type": "object"
+   },
    "Hooks": {
     "properties": {
      "on_success": {
@@ -151,6 +188,17 @@
        "on_warning": null,
        "on_failure": null
       }
+     },
+     "ack": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/Ack"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      }
     },
     "required": [
@@ -264,7 +312,8 @@
      "kind": {
       "enum": [
        "drive",
-       "share"
+       "share",
+       "cloud"
       ],
       "title": "Kind",
       "type": "string"
@@ -367,20 +416,115 @@
       "type": "string"
      },
      "rsync_flags": {
+      "default": "",
       "title": "Rsync Flags",
       "type": "string"
      },
      "min_free_bytes": {
+      "default": 0,
       "minimum": 0,
       "title": "Min Free Bytes",
       "type": "integer"
+     },
+     "provider": {
+      "anyOf": [
+       {
+        "enum": [
+         "cloudflare",
+         "hetzner_storagebox"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Provider"
+     },
+     "account_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Account Id"
+     },
+     "jurisdiction": {
+      "anyOf": [
+       {
+        "enum": [
+         "default",
+         "eu",
+         "fedramp"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Jurisdiction"
+     },
+     "bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Bucket"
+     },
+     "host_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Host Key"
+     },
+     "folder": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Folder"
+     },
+     "budget_hours": {
+      "anyOf": [
+       {
+        "maximum": 168,
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Budget Hours"
      }
     },
     "required": [
      "name",
-     "kind",
-     "rsync_flags",
-     "min_free_bytes"
+     "kind"
     ],
     "title": "Target",
     "type": "object"
@@ -388,8 +532,8 @@
   },
   "properties": {
    "version": {
-    "default": 2,
-    "maximum": 2,
+    "default": 3,
+    "maximum": 3,
     "minimum": 1,
     "title": "Version",
     "type": "integer"

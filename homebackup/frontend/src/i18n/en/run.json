@@ -41,6 +41,7 @@
     "log_lines": "Log lines",
     "no_log": "No log was kept for this run.",
     "no_match": "No lines match.",
-    "ended": "The run has finished: {{result}}."
+    "ended": "The run has finished: {{result}}.",
+    "exit_code_rclone": "rclone exit code {{code}}"
   }
 }

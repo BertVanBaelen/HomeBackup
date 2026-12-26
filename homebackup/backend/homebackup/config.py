@@ -7,9 +7,12 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
-from .models import Item, Message, Settings, Target
+from .cloud import target_error
+from .leaving import look
+from .models import Ack, Item, Message, Settings, Target
 
-SCHEMA_VERSION = 2  # bump on every schema change (test_upgrade checks it against a snapshot)
+SCHEMA_VERSION = 3  # bump on every schema change (test_upgrade checks it against a snapshot)
+WARNINGS_SINCE = 3  # the first version that asks before data leaves
 
 
 class ConfigInvalid(Exception):
@@ -46,6 +49,12 @@ class ConfigFile:
                                  f"this version reads up to {SCHEMA_VERSION})")
             cfg = Config.model_validate(data)
             _check_refs(cfg)
+            for t in cfg.targets:
+                if problem := target_error(t):
+                    self.message = problem
+                    raise ValueError(f"target {t.name}: {problem.code}")
+            if type(found) is int and found < WARNINGS_SINCE:
+                _grandfather(cfg)
         except (yaml.YAMLError, ValidationError, ValueError) as e:
             self.error = str(e).splitlines()[0] if isinstance(e, ValidationError) else str(e)
             if isinstance(e, ValidationError):
@@ -75,8 +84,17 @@ class ConfigFile:
     def cred_path(self, target_id: str) -> Path:
         return self.secrets_dir / f"{target_id}.cred"
 
-    def has_password(self, target_id: str) -> bool:
-        return self.cred_path(target_id).exists()
+    def has_password(self, target: Target) -> bool:
+        return self.secret(target) is not None
+
+    def secret(self, target: Target) -> str | None:
+        """What set_password stored for this kind of target, or None."""
+        try:
+            text = self.cred_path(target.id).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        line, key = text.partition("\n")[2], _secret_key(target)  # the first line is the user name
+        return line.removeprefix(key).removesuffix("\n") if line.startswith(key) else None
 
     def set_password(self, target: Target, password: str):
         """Writes a mount.cifs credentials file, readable by the add-on only: created 0600 under a temporary name
@@ -87,7 +105,7 @@ class ConfigFile:
         fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(f"username={target.username or ''}\npassword={password}\n")
+                f.write(f"username={target.username or ''}\n{_secret_key(target)}{password}\n")
             os.replace(tmp, p)
         except BaseException:
             tmp.unlink(missing_ok=True)
@@ -95,6 +113,23 @@ class ConfigFile:
 
     def delete_password(self, target_id: str):
         self.cred_path(target_id).unlink(missing_ok=True)
+
+
+def _secret_key(t: Target) -> str:
+    """Names what the secret is for, so a target changed by hand in the YAML never sends it elsewhere.
+    mount.cifs reads `password=` only."""
+    return f"{t.provider}=" if t.kind == "cloud" else "password="
+
+
+def _grandfather(cfg: Config):
+    """Items older than the warnings keep running: each that needs a yes gets one without a date, shown as pending.
+    Not on a cloud target: no older version had those, so such an item was added by hand and is new."""
+    targets = {t.id: t for t in cfg.targets}
+    for item in cfg.items:
+        target = targets[item.target_id]
+        found = look(item, target)
+        if target.kind != "cloud" and found and found.state == "needed":
+            item.ack = Ack(target_id=item.target_id, source=item.source, where=found.where)
 
 
 def new_id(prefix: str) -> str:

@@ -3,8 +3,11 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from helpers import drain
+from test_cloud_target import R2
 
-from homebackup.models import Device, Item, RunDetail
+from homebackup.entities import entity_ids
+from homebackup.models import Ack, Device, Item, RunDetail, Target, TargetIn
 from homebackup.runner import Conflict
 from homebackup.scheduler import Scheduler
 
@@ -236,3 +239,90 @@ def test_many_dry_runs_never_hide_the_last_real_run(sch):
     status = s.status()  # no error, and the item is overdue with its last real run as "last_run"
     assert [a.item_id for a in status.attention] == ["a"] and status.attention[0].last_run.status == "failure"
     assert sch.due_slot(s.items["a"], at(5, 3, 0, 30)) == at(5, 3)  # the failed run on 21 Nov is the last real one
+
+
+# --- cloud targets -------------------------------------------------------------------------------
+def test_a_due_cloud_item_is_queued_without_a_connection(sch):
+    s = sch.s
+
+    async def connect(host, port):
+        raise AssertionError(f"a connection to {host}:{port}")
+
+    s.port_check = connect
+    s.cfg.config.targets.append(Target(id="tg_r2", **R2))
+    s.cfg.config.items = [item(target="tg_r2")]
+    add_run(s, "a", at(2, 3, 0, 5))
+    asyncio.run(sch.tick())
+    assert queued(s) == [("a", "scheduled")]
+
+
+# --- data leaving: nobody agreed yet -------------------------------------------------------------
+NET = Target(id="tg_net", name="box", kind="share", protocol="smb", host="u123456.your-storagebox.de", share="backup",
+             username="u123456", rsync_flags="-rt", min_free_bytes=0)
+PLAIN = "not encrypted: smb://u123456.your-storagebox.de/backup"
+
+
+def trigger_of_runs(store, item_id):
+    return [r.trigger for r in store.history.for_item(item_id)]
+
+
+def test_an_unacknowledged_item_waits_and_catches_up_once(sch):
+    s = sch.s
+    s.cfg.config.targets.append(NET)
+    s.cfg.config.items = [item(target=NET.id)]
+    add_run(s, "a", at(1, 3, 0, 5))
+    for day in (5, 6, 7):
+        s.now = at(day, 3, 0, 30)
+        asyncio.run(sch.tick())
+        assert queued(s) == []
+    next_run = entity_ids("a")[2]
+    assert s.item_views()[0].next_run is None and s.entity_states()[next_run]["state"] == "unknown"
+    s.acknowledge("a", "/media", PLAIN)
+    assert s.item_views()[0].next_run and s.entity_states()[next_run]["state"] != "unknown"
+    asyncio.run(sch.tick())
+    asyncio.run(sch.tick())
+    assert queued(s) == [("a", "scheduled")]
+
+
+def test_only_an_item_that_needs_an_answer_waits(sch):
+    s = sch.s
+    s.cfg.config.targets += [NET, NET.model_copy(update={"id": "tg_sealed", "mount_options": "seal"})]
+    pending = Ack(target_id=NET.id, source="/media", where=PLAIN)
+    s.cfg.config.items = [item("pending", target=NET.id, ack=pending), item("note", target="tg_sealed"), item("lan")]
+    for i in s.items:
+        add_run(s, i, at(1))
+    asyncio.run(sch.tick())
+    assert sorted(i for i, _ in queued(s)) == ["lan", "note", "pending"]
+
+
+def test_the_user_may_save_and_run_an_unacknowledged_item(sch):
+    s = sch.s
+    s.cfg.config.targets.append(NET)
+    saved = s.save_item(item(target=NET.id))
+    for trigger in ("manual", "dry_run"):
+        s.runner.request(saved.id, trigger)
+        asyncio.run(drain(s))
+        s.now += timedelta(minutes=1)
+    assert sorted(trigger_of_runs(s, saved.id)) == ["dry_run", "manual"]
+
+
+def test_a_queued_schedule_does_not_start_after_an_edit_that_needs_an_answer(sch):
+    s = sch.s
+    lan = NET.model_copy(update={"id": "tg_lan", "host": "nas2.local"})
+    s.cfg.config.targets += [NET, lan]
+    s.cfg.config.items = [item("moved"), item("retargeted", target=lan.id)]
+    for i in s.items:
+        add_run(s, i, at(1))
+    asyncio.run(sch.tick())
+    assert len(queued(s)) == 2
+    s.save_item(item("moved", target=NET.id), "moved")
+    asyncio.run(s.save_target(TargetIn(**lan.model_dump() | {"host": "nas.example.com"}), lan.id))
+    calls = len(s.exec.calls)
+    asyncio.run(drain(s))
+    assert len(s.exec.calls) == calls  # nothing was mounted or copied
+    assert trigger_of_runs(s, "moved") == trigger_of_runs(s, "retargeted") == ["scheduled"]  # the old ones
+    asyncio.run(sch.tick())
+    assert queued(s) == []
+    s.acknowledge("moved", "/media", PLAIN)  # still due: it runs on the next tick
+    asyncio.run(sch.tick())
+    assert queued(s) == [("moved", "scheduled")]

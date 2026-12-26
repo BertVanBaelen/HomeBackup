@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from . import ha
 
@@ -31,6 +31,15 @@ class Message(BaseModel):
     params: dict[str, str | int] = {}
 
 
+class Ack(BaseModel):
+    """The user agreed that this item's `source` goes to `where`; `at` None = pending: the item is older than the
+    question."""
+    target_id: str
+    source: str
+    where: str
+    at: datetime | None = None
+
+
 class Item(BaseModel):
     id: str = ""  # assigned by the server on create
     name: str = Field(min_length=1, max_length=64)
@@ -47,6 +56,7 @@ class Item(BaseModel):
     compress: bool = False  # store the source as one tar.zst archive instead of mirroring it (rsync only)
     schedule: str
     hooks: Hooks = Hooks()
+    ack: Ack | None = None  # set by the server only: a value in a request body is ignored
 
     @field_validator("target_path")
     @classmethod
@@ -84,7 +94,7 @@ class Step(BaseModel):
     origin: str  # "core" or the type id
     # core steps the runner and Test target look for; set by core only. sweep and replace run inside the runner (no argv)
     role: Literal["mount", "umount", "fstype", "sweep", "archive", "verify", "replace",
-                  "compare", "list", "extract", "copy"] | None = None
+                  "compare", "list", "extract", "copy", "fetch"] | None = None
     item_id: str | None = None  # a restore's steps: the item this one is for
     title: Message
     why: Message | None = None
@@ -150,11 +160,20 @@ class Check(BaseModel):
     message: Message
 
 
+class Leaving(BaseModel):
+    """Data that leaves the network (leaving.look); `needed` keeps the schedule from starting the item."""
+    where: str
+    warnings: list[Check]  # strongest first
+    state: Literal["note", "acknowledged", "pending", "needed"]
+    at: datetime | None = None  # when it was acknowledged
+
+
 class Plan(BaseModel):
     steps: list[Step]
     programs: list[str]
     error: Message | None = None
     notes: list[Check] = []  # findings that do not stop the plan: type notes, preflight errors, overlap
+    leaving: Leaving | None = None  # for the preview's banner
 
 
 class Folder(BaseModel):
@@ -167,6 +186,7 @@ class ItemCheck(BaseModel):
     schedule_valid: bool
     next_runs: list[datetime]
     folders: list[Folder]
+    leaving: Leaving | None = None
 
 
 class Stored(BaseModel):
@@ -183,6 +203,7 @@ class ItemView(Item):
     recent: list[Result]  # oldest first, at most 14
     last_success: datetime | None
     stored: Stored | None = None
+    leaving: Leaving | None = None
 
 
 class Progress(BaseModel):
@@ -218,17 +239,33 @@ class TargetStatus(BaseModel):
 class Target(BaseModel):
     id: str = ""  # assigned by the server on create
     name: str = Field(min_length=1, max_length=64)
-    kind: Literal["drive", "share"]
+    kind: Literal["drive", "share", "cloud"]
     filesystem: str | None = None  # drive: exfat|ext4|ntfs|vfat|auto
     find_by: Literal["uuid", "label"] | None = None
     ident: str | None = None
     protocol: Literal["smb", "nfs"] | None = None
     host: str | None = None
     share: str | None = None
-    username: str | None = None
+    username: str | None = None  # cloudflare: the access key id
     mount_options: str = ""
-    rsync_flags: str
-    min_free_bytes: int = Field(ge=0)
+    rsync_flags: str = ""
+    min_free_bytes: int = Field(0, ge=0)
+    # cloud only; a storage box also uses host and username
+    provider: Literal["cloudflare", "hetzner_storagebox"] | None = None
+    account_id: str | None = None
+    jurisdiction: Literal["default", "eu", "fedramp"] | None = None  # None = default
+    bucket: str | None = None
+    host_key: str | None = None
+    folder: str | None = None
+    budget_hours: int | None = Field(None, ge=1, le=168)  # None = 6
+
+    @model_validator(mode="after")
+    def mounted_targets_need_their_mount_fields(self):
+        if self.kind != "cloud":
+            for name in ("rsync_flags", "min_free_bytes"):
+                if name not in self.model_fields_set:
+                    raise ValueError(f"{name} is required")
+        return self
 
 
 class TargetIn(Target):

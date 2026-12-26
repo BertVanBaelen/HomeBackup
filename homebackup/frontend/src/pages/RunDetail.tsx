@@ -61,9 +61,12 @@ export function RunDetail() {
 
   const archive = isArchive(run)
   const pct = archivePct(run)
+  // which program's exit code the run holds; a restore's is always that of its rsync copy
+  const exitKey = run.steps.some((s) => s.role === 'archive') ? 'run.exit_code_tar'
+    : !restore && run.steps.some((s) => s.argv[0] === 'rclone') ? 'run.exit_code_rclone' : 'run.exit_code'
   const tiles = [
     { label: t('run.result'), value: t(`result.${run.status}`), color: FG[run.status],
-      sub: run.exit_code != null ? t(run.steps.some((s) => s.role === 'archive') ? 'run.exit_code_tar' : 'run.exit_code', { code: run.exit_code }) : '' },
+      sub: run.exit_code != null ? t(exitKey, { code: run.exit_code }) : '' },
     { label: t('run.duration'), value: running ? t('history.so_far', { d: duration(secs) }) : duration(secs),
       sub: running ? t('run.since', { time: clock(started, tz) }) : t('run.from_to', { from: clock(started, tz), to: clock(end, tz) }) },
     archive && run.bytes != null
@@ -207,7 +210,8 @@ function exitPill(s: StepResult, run: Run): [string, string] {
   if (s.skipped) return ['run.skipped', 'bg-panel2 text-faint']
   if (s.exit_code == null) return [run.status === 'running' ? 'run.waiting' : 'run.not_run', 'bg-panel2 text-faint']
   if (s.exit_code === 0) return ['run.exit', 'bg-ok-bg text-ok']
-  if (s.exit_code === 23 || s.exit_code === 24 || (s.role === 'archive' && s.exit_code === 1)) return ['run.exit_warning', 'bg-warn-bg text-warn']
+  if (s.exit_code === 23 || s.exit_code === 24 || (s.role === 'archive' && s.exit_code === 1)
+    || (s.argv[0] === 'rclone' && run.status === 'warning')) return ['run.exit_warning', 'bg-warn-bg text-warn']
   return ['run.exit', 'bg-fail-bg text-fail']
 }
 

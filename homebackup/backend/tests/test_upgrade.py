@@ -4,14 +4,20 @@ import asyncio
 import json
 import shutil
 import sqlite3
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
+import pytest
 import yaml
 from fastapi.testclient import TestClient
+from helpers import drain
+from test_cloud_target import R2
 
 from homebackup.config import SCHEMA_VERSION, Config
 from homebackup.history import History
 from homebackup.main import create_app
+from homebackup.models import TargetIn
 from homebackup.scheduler import Scheduler
 from homebackup.store import Store
 
@@ -86,8 +92,8 @@ def test_config_schema_matches_the_snapshot():
 
 
 def test_files_written_by_released_versions_load_and_are_not_rewritten(tmp_path):
-    """Fixtures saved by the code of 0.3.0 (d986f9e), v0.3.3 and 0.5.0 (77157d1), not written by hand."""
-    for version in ("0.3.0", "0.3.3", "0.5.0"):
+    """Fixtures saved by the code of 0.3.0 (d986f9e), v0.3.3, 0.5.0 (77157d1) and 0.8.0, not written by hand."""
+    for version in ("0.3.0", "0.3.3", "0.5.0", "0.8.0"):
         folder = tmp_path / version
         folder.mkdir()
         shutil.copyfile(FIXTURES / f"homebackup-{version}.yaml", folder / "homebackup.yaml")
@@ -123,3 +129,75 @@ def test_history_database_is_stamped_and_keeps_older_runs(tmp_path):
     h = History(db, tmp_path / "logs")
     assert [r.id for r in h.query(None, None, 10, 0)[0]] == ["r1"]
     assert h.con.execute("pragma user_version").fetchone()[0] == History.SCHEMA_VERSION == 1
+
+
+# --- items older than the data-leaving warnings --------------------------------------------------
+BOX_HOST = "u123456.your-storagebox.de"
+PLAIN = f"smb://{BOX_HOST}/backup"  # sealed below, so not marked "not encrypted: "
+
+
+def internet_nas(tmp_path: Path, version: int | None) -> bytes:
+    """The 0.8.0 file with its NAS on the Internet, sealed: of its two items only the config folder needs a yes."""
+    data = yaml.safe_load((FIXTURES / "homebackup-0.8.0.yaml").read_text(encoding="utf-8"))
+    nas = next(t for t in data["targets"] if t["id"] == "tg3")
+    nas["host"], nas["mount_options"] = BOX_HOST, "seal"
+    if version is None:
+        del data["version"]
+    else:
+        data["version"] = version
+    raw = yaml.safe_dump(data, sort_keys=False).encode()
+    (tmp_path / "homebackup.yaml").write_bytes(raw)
+    return raw
+
+
+def states(store: Store) -> dict[str, str | None]:
+    return {v.id: v.leaving and v.leaving.state for v in store.item_views()}
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_older_file_keeps_its_internet_backup_running_and_shows_it_as_pending(tmp_path, version):
+    raw = internet_nas(tmp_path, version)
+    store = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
+    assert states(store) == {"it1": None, "it2": "note", "it3": None, "it4": None, "it5": "pending"}
+    assert {i: x.ack and x.ack.at for i, x in store.items.items() if x.ack} == {"it5": None}
+
+    now = datetime(2026, 12, 26, 1, 0, tzinfo=ZoneInfo("Europe/Brussels"))
+    store.clock = lambda: now
+    scheduler = Scheduler(store)
+    asyncio.run(scheduler.tick())  # the first sighting
+    now = now.replace(hour=2)  # it5 runs at 01:30
+    asyncio.run(scheduler.tick())
+    assert list(store.runner.queue) == [("it5", "scheduled")]
+    asyncio.run(drain(store))
+    assert any(c[0] == "rsync" for c in store.exec.calls)
+    assert (tmp_path / "homebackup.yaml").read_bytes() == raw  # loading and running rewrite nothing
+
+    store.save_settings(store.settings)
+    assert yaml.safe_load((tmp_path / "homebackup.yaml").read_text())["version"] == 3
+    again = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
+    assert states(again)["it5"] == "pending"
+    again.acknowledge("it5", "/homeassistant", PLAIN)
+    assert states(again)["it5"] == "acknowledged"
+    nas = again.targets["tg3"]
+    asyncio.run(again.save_target(TargetIn(**nas.model_dump() | {"host": "nas.example.com"}), "tg3"))
+    assert states(again)["it5"] == "needed"
+
+
+@pytest.mark.parametrize("version", [3, None], ids=["current", "hand-written"])
+def test_a_current_or_hand_written_file_asks_first(tmp_path, version):
+    internet_nas(tmp_path, version)
+    store = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
+    assert states(store)["it5"] == "needed" and not any(i.ack for i in store.items.values())
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_cloud_item_in_an_older_file_is_new_and_asks_first(tmp_path, version):
+    """No version 1 or 2 install had cloud targets: one in such a file was added by hand, for this version."""
+    data = yaml.safe_load((FIXTURES / "homebackup-0.8.0.yaml").read_text(encoding="utf-8"))
+    data["version"] = version
+    data["targets"].append({"id": "tg_r2", **R2})
+    next(i for i in data["items"] if i["id"] == "it5")["target_id"] = "tg_r2"  # the config folder
+    (tmp_path / "homebackup.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    store = Store.demo(tmp_path, rsync_seconds=0, start_running=False)
+    assert states(store)["it5"] == "needed" and store.items["it5"].ack is None
+    assert store.held(store.items["it5"])

@@ -210,3 +210,15 @@ describe('a restore', () => {
     expect(screen.queryByText(/stay paused/)).not.toBeInTheDocument()
   })
 })
+
+test('a cloud run names rclone, and a partial upload is a warning on its step too', async () => {
+  const step = {
+    n: 1, origin: 'core', role: null, title: { code: 'step_cloud_copy', params: {} }, why: null,
+    argv: ['rclone', 'copy', '/share/docs', 'hb:b/docs'], skipped: false, capture: null, guard: null, item_id: null,
+    exit_code: 10, duration_s: 1, output: [],
+  }
+  mockApi({ [`runs/${manualId}`]: { ...manual, run: { ...manual.run, status: 'warning', exit_code: 10, steps: [step] } } })
+  at(manualId)
+  expect(await screen.findByText('rclone exit code 10')).toBeInTheDocument()
+  expect(within(screen.getByRole('list', { name: 'Steps that ran' })).getByText('exit 10 · warning')).toBeInTheDocument()
+})

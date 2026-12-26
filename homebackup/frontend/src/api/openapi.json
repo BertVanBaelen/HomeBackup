@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "HomeBackup",
-  "version": "0.8.0"
+  "version": "0.9.0"
  },
  "paths": {
   "/api/v1/status": {
@@ -183,6 +183,55 @@
     "responses": {
      "204": {
       "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/items/{item_id}/acknowledge": {
+   "post": {
+    "summary": "Acknowledge",
+    "operationId": "acknowledge_api_v1_items__item_id__acknowledge_post",
+    "parameters": [
+     {
+      "name": "item_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Item Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Acknowledge"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Item"
+        }
+       }
+      }
      },
      "422": {
       "description": "Validation Error",
@@ -1217,6 +1266,60 @@
  },
  "components": {
   "schemas": {
+   "Ack": {
+    "properties": {
+     "target_id": {
+      "type": "string",
+      "title": "Target Id"
+     },
+     "source": {
+      "type": "string",
+      "title": "Source"
+     },
+     "where": {
+      "type": "string",
+      "title": "Where"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "target_id",
+     "source",
+     "where"
+    ],
+    "title": "Ack",
+    "description": "The user agreed that this item's `source` goes to `where`; `at` None = pending: the item is older than the\nquestion."
+   },
+   "Acknowledge": {
+    "properties": {
+     "source": {
+      "type": "string",
+      "title": "Source"
+     },
+     "where": {
+      "type": "string",
+      "title": "Where"
+     }
+    },
+    "type": "object",
+    "required": [
+     "source",
+     "where"
+    ],
+    "title": "Acknowledge"
+   },
    "Approve": {
     "properties": {
      "fingerprint": {
@@ -1673,6 +1776,16 @@
      "hooks": {
       "$ref": "#/components/schemas/Hooks",
       "default": {}
+     },
+     "ack": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Ack"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -1712,6 +1825,16 @@
       },
       "type": "array",
       "title": "Folders"
+     },
+     "leaving": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Leaving"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -1824,6 +1947,16 @@
       "$ref": "#/components/schemas/Hooks",
       "default": {}
      },
+     "ack": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Ack"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "next_run": {
       "anyOf": [
        {
@@ -1880,6 +2013,16 @@
         "type": "null"
        }
       ]
+     },
+     "leaving": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Leaving"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -1895,6 +2038,51 @@
      "last_success"
     ],
     "title": "ItemView"
+   },
+   "Leaving": {
+    "properties": {
+     "where": {
+      "type": "string",
+      "title": "Where"
+     },
+     "warnings": {
+      "items": {
+       "$ref": "#/components/schemas/Check"
+      },
+      "type": "array",
+      "title": "Warnings"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "note",
+       "acknowledged",
+       "pending",
+       "needed"
+      ],
+      "title": "State"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "where",
+     "warnings",
+     "state"
+    ],
+    "title": "Leaving",
+    "description": "Data that leaves the network (leaving.look); `needed` keeps the schedule from starting the item."
    },
    "Listing": {
     "properties": {
@@ -2033,6 +2221,16 @@
       "type": "array",
       "title": "Notes",
       "default": []
+     },
+     "leaving": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Leaving"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -2841,7 +3039,8 @@
          "compare",
          "list",
          "extract",
-         "copy"
+         "copy",
+         "fetch"
         ]
        },
        {
@@ -2945,7 +3144,8 @@
          "compare",
          "list",
          "extract",
-         "copy"
+         "copy",
+         "fetch"
         ]
        },
        {
@@ -3111,7 +3311,8 @@
       "type": "string",
       "enum": [
        "drive",
-       "share"
+       "share",
+       "cloud"
       ],
       "title": "Kind"
      },
@@ -3207,20 +3408,108 @@
      },
      "rsync_flags": {
       "type": "string",
-      "title": "Rsync Flags"
+      "title": "Rsync Flags",
+      "default": ""
      },
      "min_free_bytes": {
       "type": "integer",
       "minimum": 0.0,
-      "title": "Min Free Bytes"
+      "title": "Min Free Bytes",
+      "default": 0
+     },
+     "provider": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "cloudflare",
+         "hetzner_storagebox"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provider"
+     },
+     "account_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account Id"
+     },
+     "jurisdiction": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "default",
+         "eu",
+         "fedramp"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Jurisdiction"
+     },
+     "bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bucket"
+     },
+     "host_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Host Key"
+     },
+     "folder": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Folder"
+     },
+     "budget_hours": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 168.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Budget Hours"
      }
     },
     "type": "object",
     "required": [
      "name",
-     "kind",
-     "rsync_flags",
-     "min_free_bytes"
+     "kind"
     ],
     "title": "Target"
    },
@@ -3241,7 +3530,8 @@
       "type": "string",
       "enum": [
        "drive",
-       "share"
+       "share",
+       "cloud"
       ],
       "title": "Kind"
      },
@@ -3337,12 +3627,102 @@
      },
      "rsync_flags": {
       "type": "string",
-      "title": "Rsync Flags"
+      "title": "Rsync Flags",
+      "default": ""
      },
      "min_free_bytes": {
       "type": "integer",
       "minimum": 0.0,
-      "title": "Min Free Bytes"
+      "title": "Min Free Bytes",
+      "default": 0
+     },
+     "provider": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "cloudflare",
+         "hetzner_storagebox"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provider"
+     },
+     "account_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account Id"
+     },
+     "jurisdiction": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "default",
+         "eu",
+         "fedramp"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Jurisdiction"
+     },
+     "bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bucket"
+     },
+     "host_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Host Key"
+     },
+     "folder": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Folder"
+     },
+     "budget_hours": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 168.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Budget Hours"
      },
      "password": {
       "anyOf": [
@@ -3359,9 +3739,7 @@
     "type": "object",
     "required": [
      "name",
-     "kind",
-     "rsync_flags",
-     "min_free_bytes"
+     "kind"
     ],
     "title": "TargetIn"
    },
@@ -3472,7 +3850,8 @@
       "type": "string",
       "enum": [
        "drive",
-       "share"
+       "share",
+       "cloud"
       ],
       "title": "Kind"
      },
@@ -3568,12 +3947,102 @@
      },
      "rsync_flags": {
       "type": "string",
-      "title": "Rsync Flags"
+      "title": "Rsync Flags",
+      "default": ""
      },
      "min_free_bytes": {
       "type": "integer",
       "minimum": 0.0,
-      "title": "Min Free Bytes"
+      "title": "Min Free Bytes",
+      "default": 0
+     },
+     "provider": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "cloudflare",
+         "hetzner_storagebox"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provider"
+     },
+     "account_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account Id"
+     },
+     "jurisdiction": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "default",
+         "eu",
+         "fedramp"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Jurisdiction"
+     },
+     "bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bucket"
+     },
+     "host_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Host Key"
+     },
+     "folder": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Folder"
+     },
+     "budget_hours": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 168.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Budget Hours"
      },
      "password_set": {
       "type": "boolean",
@@ -3594,8 +4063,6 @@
     "required": [
      "name",
      "kind",
-     "rsync_flags",
-     "min_free_bytes",
      "password_set",
      "status",
      "used_by"

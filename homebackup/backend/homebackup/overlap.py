@@ -1,13 +1,16 @@
 """Do two items write into the same place on the same target? (design §8)
 
 Footprint = the destinations of an item's rsync steps, or its archive's folder (taken from its real plan, so a type
-that writes somewhere else is judged by where it writes), relative to the mount. Only an *enabled* other item counts. A run of a deleting item
-is blocked when its footprint is related to another's (equal, parent or child); everything else is a warning.
+that writes somewhere else is judged by where it writes), relative to the mount. A cloud target has no mount: its
+footprint is where it points (host, bucket or base folder) plus the item's folder, compared across targets.
+Only an *enabled* other item counts. A run of a deleting item is blocked when its footprint is related to another's
+(equal, parent or child); everything else is a warning.
 """
 
 import posixpath
 from dataclasses import dataclass
 
+from . import cloud
 from .models import Check, Item, Message, Target
 
 CASE_SENSITIVE_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs"}
@@ -20,6 +23,8 @@ class Dest:
 
 
 def case_sensitive(target: Target) -> bool:
+    if target.kind == "cloud":
+        return True
     if target.kind == "share":
         return target.protocol == "nfs"
     return (target.filesystem or "") in CASE_SENSITIVE_FS
@@ -32,7 +37,21 @@ def _parts(rel: str, fold: bool) -> tuple[str, ...]:
     return tuple(x.casefold() for x in parts) if fold else parts
 
 
+def same_place(a: Target, b: Target) -> bool:
+    """May items of these two targets meet? Only then are their footprints comparable."""
+    # shortcut: a Storage Box sub-account has its own host and root, so it never matches the main account's folder that
+    # holds it; compare by account number if users point both at one box
+    return a.id == b.id or a.kind == b.kind == "cloud"
+
+
+def shown(target: Target, parts: tuple[str, ...]) -> str:
+    """A footprint on this target for people: a cloud one starts with a host name, the others at the target's root."""
+    return ("" if target.kind == "cloud" else "/") + "/".join(parts)
+
+
 def footprint(store, item: Item, target: Target) -> list[Dest]:
+    if target.kind == "cloud":  # one copy to a fixed place that never deletes: no plan to read
+        return [Dest((*cloud.place(target), *_parts(cloud.prefix(item), False)), False)]
     fold = not case_sensitive(target)
     plan = store.plan_for(item)
     dests: list[Dest] = []
@@ -55,22 +74,24 @@ def related(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
 
 
 def overlaps(store, item: Item) -> list[Check]:
-    """Findings against the other enabled items on the same target. `overlap_delete` is the only one that blocks."""
+    """Findings against the other enabled items in the same place. `overlap_delete` is the only one that blocks."""
     target = store.targets.get(item.target_id)
     if target is None:
         return []
     mine = footprint(store, item, target)
     out: list[Check] = []
+    targets = store.targets
     for other in store.items.values():
-        if other.id == item.id or other.target_id != item.target_id or not other.enabled:
+        there = targets.get(other.target_id)
+        if other.id == item.id or not other.enabled or there is None or not same_place(target, there):
             continue
-        theirs = footprint(store, other, target)
+        theirs = footprint(store, other, there)
         hits = [(m, t) for m in mine for t in theirs if related(m.parts, t.parts)]
         if not hits:
             continue
         i_delete = next((t for m, t in hits if m.deletes), None)
         they_delete = next((m for m, t in hits if t.deletes), None)
-        where = "/" + "/".join((i_delete or hits[0][1]).parts)
+        where = shown(there, (i_delete or hits[0][1]).parts)
         params = {"item": other.name, "dest": where}
         if i_delete is not None:
             out.append(Check(level="error", message=Message(code="overlap_delete", params=params)))

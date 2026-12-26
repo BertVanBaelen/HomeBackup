@@ -1,7 +1,7 @@
 {
   "targets": {
     "title": "Doelen",
-    "subline": "De schijven en netwerkshares waar je back-ups naartoe gaan.",
+    "subline": "De schijven, netwerkshares en cloudopslag waar je back-ups naartoe gaan.",
     "new": "Nieuw doel",
     "list": "Doelen",
     "kind_drive": "USB-schijf · {{fs}}",
@@ -70,6 +70,31 @@
     "saving": "Bezig met opslaan…",
     "sheet_hint": "Vul het in, test het en sla het dan op.",
     "empty_title": "Nog geen doelen",
-    "empty_body": "Voeg eerst een USB-schijf of netwerkshare toe. Elk back-upitem schrijft naar een doel."
+    "empty_body": "Voeg eerst een USB-schijf, netwerkshare of cloudopslag toe. Elk back-upitem schrijft naar een doel.",
+    "cloud": "Cloud",
+    "provider": "Aanbieder",
+    "cloudflare": "Cloudflare R2",
+    "storagebox": "Hetzner Storage Box",
+    "account_id": "Account-ID",
+    "account_hint": "32 tekens, uit je Cloudflare-dashboard.",
+    "jurisdiction": "Jurisdictie",
+    "jurisdiction_default": "Standaard",
+    "jurisdiction_eu": "Europese Unie (EU)",
+    "jurisdiction_fedramp": "FedRAMP",
+    "bucket": "Bucket",
+    "key_id": "Toegangssleutel-ID",
+    "secret_key": "Geheime toegangssleutel",
+    "secret_set": "Geheim is ingesteld — laat leeg om het te houden",
+    "secret_hint": "Staat in de privéconfiguratie van de add-on. Je kunt het hier niet teruglezen, alleen vervangen.",
+    "endpoint": "Endpoint",
+    "box_user": "Gebruiker",
+    "host_key": "Hostsleutel",
+    "host_key_hint": "Type en sleutel zonder de hostnaam, bijvoorbeeld “ssh-ed25519 AAAA…”. HomeBackup verbindt alleen als de Storage Box deze sleutel toont.",
+    "base_folder": "Basismap",
+    "base_folder_hint": "De map op de Storage Box voor de back-ups, bijvoorbeeld homebackup.",
+    "budget": "Tijdsbudget (uren)",
+    "budget_hint": "Een run stopt na zoveel uur en de volgende gaat verder. Een run met mislukkende bestanden kan tot ongeveer 3 keer zo lang duren.",
+    "test_hint_cloud": "Leest de map, schrijft een testbestand en verwijdert het.",
+    "test_cloud": "Map gelezen, testbestand geschreven en verwijderd"
   }
 }

@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from pathlib import Path
 
@@ -13,6 +14,14 @@ def load_approved(*dirs: Path, builtin: bool = False):
             if f.is_dir():
                 approved[f.name] = fingerprint(read_files(f))
     return load_types([(d, builtin) for d in dirs], approved)
+
+
+async def drain(store):
+    """Runs the queue until nothing waits or runs."""
+    worker = asyncio.create_task(store.runner.worker())
+    while store.runner.queue or store.runner.current_item:
+        await asyncio.sleep(0.01)
+    worker.cancel()
 
 
 def backed_up(store, item_id: str, **fields) -> RunDetail:

@@ -10,6 +10,7 @@ import { RunStrip } from '@/components/hb/RunStrip'
 import { FG, StatusIcon } from '@/components/hb/Status'
 import { archivePct, bytes, clock, dayLabel, duration, scheduleText } from '@/lib/format'
 import { msg } from '@/lib/messages'
+import { cn } from '@/lib/utils'
 
 const pill = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-[18px] font-semibold no-underline'
 
@@ -25,6 +26,7 @@ export function Dashboard() {
   const firstRun = !items.some((i) => i.last_run)
   const route = (i: ItemView) =>
     `${i.source} → ${targets.find((x: TargetView) => x.id === i.target_id)?.name ?? '?'}/${i.target_path}`
+  const cloud = (i: ItemView) => targets.find((x) => x.id === i.target_id)?.kind === 'cloud'
 
   return (
     <>
@@ -38,7 +40,7 @@ export function Dashboard() {
         <div className="flex flex-wrap gap-4">
           {status.running.map((p) => {
             const item = items.find((i) => i.last_run?.id === p.run_id)
-            return item && <RunningCard key={p.run_id} p={p} item={item} route={route(item)} status={status} />
+            return item && <RunningCard key={p.run_id} p={p} item={item} route={route(item)} status={status} cloud={cloud(item)} />
           })}
           {status.attention.map((a) => (
             <section key={a.item_id} aria-label={t('dashboard.attention')}
@@ -87,7 +89,7 @@ export function Dashboard() {
             <span />
           </div>
           <ul className="m-0 flex list-none flex-col gap-px bg-line p-0">
-            {items.map((it) => <ItemRow key={it.id} it={it} route={route(it)} status={status} />)}
+            {items.map((it) => <ItemRow key={it.id} it={it} route={route(it)} status={status} cloud={cloud(it)} />)}
           </ul>
         </div>}
       </section>
@@ -134,7 +136,8 @@ function FirstRunGuide({ items, targets }: { items: ItemView[]; targets: TargetV
 
 const GRID = 'grid-cols-[minmax(0,1fr)_150px_210px_150px_96px] gap-4'
 
-function RunningCard({ p, item, route, status }: { p: Progress; item: ItemView; route: string; status: Status }) {
+function RunningCard({ p, item, route, status, cloud }:
+  { p: Progress; item: ItemView; route: string; status: Status; cloud: boolean }) {
   const { t } = useTranslation()
   const cancel = useCancelRun()
   const pct = Math.floor(p.percent)
@@ -158,7 +161,7 @@ function RunningCard({ p, item, route, status }: { p: Progress; item: ItemView; 
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="font-heading text-[56px] leading-none font-semibold tracking-[-0.03em] tabular-nums">{pct}%</span>
         <span className="text-[#e3f4e8]">
-          {p.bytes_total === 0 ? t('dashboard.preparing') : t('dashboard.progress_detail', {
+          {p.bytes_total === 0 ? t(cloud ? 'dashboard.preparing_cloud' : 'dashboard.preparing') : t('dashboard.progress_detail', {
             done: bytes(p.bytes_done), total: bytes(p.bytes_total), speed: bytes(p.speed), eta: duration(p.eta_s),
           })}
         </span>
@@ -180,7 +183,7 @@ function RunningCard({ p, item, route, status }: { p: Progress; item: ItemView; 
   )
 }
 
-function ItemRow({ it, route, status }: { it: ItemView; route: string; status: Status }) {
+function ItemRow({ it, route, status, cloud }: { it: ItemView; route: string; status: Status; cloud: boolean }) {
   const { t } = useTranslation()
   const runNow = useRunNow()
   const cancel = useCancelRun()
@@ -204,19 +207,31 @@ function ItemRow({ it, route, status }: { it: ItemView; route: string; status: S
     ? t('dashboard.started', { time: clock(started, tz) }).toLowerCase()
     : dayLabel(started, now, tz, { time: +now - +started < 2 * 86_400_000 }))
   const detail = !last ? ''
-    : progress ? `${bytes(progress.bytes_done)} / ${bytes(progress.bytes_total)}`
+    : progress ? cloud && !progress.bytes_total ? '' : `${bytes(progress.bytes_done)} / ${bytes(progress.bytes_total)}`
     : last.message ? msg(last.message, true)
     : last.ended && last.bytes != null
-      ? `${duration((+new Date(last.ended) - +new Date(last.started)) / 1000)} · ${bytes(last.bytes)}` : ''
-  const next = it.next_run ? dayLabel(new Date(it.next_run), now, tz) : t('dashboard.disabled')
-  // what the newest good run left on the target (from the run, not read from the target now); nothing when unknown
-  const stored = it.stored
+      // a cloud run's bytes are what it sent: nothing sent is not a size to show
+      ? `${duration((+new Date(last.ended) - +new Date(last.started)) / 1000)}${cloud && !last.bytes ? '' : ` · ${bytes(last.bytes)}`}` : ''
+  const held = it.enabled && it.leaving?.state === 'needed' // the schedule passes it by: it has no next run
+  const next = held ? t('dashboard.waiting') : !it.next_run ? t('dashboard.disabled') : dayLabel(new Date(it.next_run), now, tz)
+  // what the newest good run left on the target (from the run, not read from the target now); nothing when unknown,
+  // and nothing for a cloud target, where it is never measured
+  const stored = cloud ? null : it.stored
   const pct = stored?.kind === 'archive' ? archivePct(stored) : null
   const storedKey = stored?.kind === 'synced' ? 'stored_synced' : pct ? 'stored_archive_pct' : 'stored_archive'
   const storedLine = stored && t(`dashboard.${storedKey}`, {
     size: bytes(stored.bytes), pct, day: dayLabel(new Date(stored.at), now, tz, { time: false }),
   })
   const storedText = storedLine && <span className="text-[12.5px] [overflow-wrap:anywhere] text-faint">{storedLine}</span>
+  // data would leave the network and nobody agreed yet: a held item shows nowhere else
+  const waits = it.leaving?.state
+  const leavingLink = (waits === 'needed' || waits === 'pending') && (
+    <Link to={`/items/${it.id}/plan`}
+      className={cn('flex min-h-6 items-start gap-1.5 text-[12.5px] font-semibold', waits === 'needed' ? 'text-fail' : 'text-warn')}>
+      <StatusIcon status={waits === 'needed' ? 'failure' : 'warning'} size={14} className="mt-0.5" />
+      {t(`dashboard.leaving_${waits}`)}
+    </Link>
+  )
 
   const actions = (
     <div className="flex shrink-0 justify-end gap-1">
@@ -258,6 +273,7 @@ function ItemRow({ it, route, status }: { it: ItemView; route: string; status: S
             {name}
             <span className="truncate font-mono text-xs text-faint">{route}</span>
             {storedText}
+            {leavingLink}
           </div>
         </div>
         <RunStrip results={it.recent} />
@@ -279,13 +295,14 @@ function ItemRow({ it, route, status }: { it: ItemView; route: string; status: S
             {name}
             <span className="font-mono text-xs [overflow-wrap:anywhere] text-faint">{route}</span>
             {storedText}
+            {leavingLink}
           </div>
           <div className="-mt-2">{actions}</div>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-8 text-[13px]">
           <RunStrip results={it.recent} compact />
           {lastLine}
-          <span className="text-faint">{t('dashboard.next', { when: next })}</span>
+          <span className="text-faint">{held ? next : t('dashboard.next', { when: next })}</span>
         </div>
       </div>
     </li>

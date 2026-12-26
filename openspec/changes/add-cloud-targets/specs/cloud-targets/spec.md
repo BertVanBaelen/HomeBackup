@@ -53,7 +53,7 @@ The secret SHALL be stored only in a credentials file under the add-on's data fo
 - **THEN** it exists with mode 0600 from creation, never wider, and creation fails rather than reuse an existing file
 
 ### Requirement: rclone options are validated default-deny
-Every rclone invocation SHALL pass `rclone_error`, which accepts only an allow-list of subcommands (`copy`, `lsf`, `touch`, `deletefile`) and options (valued options written with `=`), refuses every other option and any connection string, and bounds numeric options (`--transfers`, `--checkers`, `--s3-chunk-size`, `--bwlimit`, `--max-duration`). It SHALL never accept `-L` or `--copy-links`.
+Every rclone invocation SHALL pass `rclone_error`, which accepts only an allow-list of subcommands (`copy`, `lsf`, `touch`, `deletefile`) and options (valued options written with `=`), refuses every other option and any connection string, and bounds the numeric options it accepts (`--max-duration`). It SHALL never accept `-L` or `--copy-links`.
 
 #### Scenario: Option that runs a program or writes elsewhere
 - **WHEN** an rclone argv contains an option that runs a program, starts a server, writes a file to a chosen path or reads configuration from the environment
@@ -67,8 +67,12 @@ The remote name SHALL be chosen by the core, never by the user. The source SHALL
 - **THEN** the plan is refused
 
 #### Scenario: Symlink source
-- **WHEN** the item's source is, or contains, a link that resolves outside the mapped source roots
-- **THEN** the plan is refused and no link is followed by rclone
+- **WHEN** the item's source resolves outside the mapped source roots
+- **THEN** the plan is refused
+
+#### Scenario: Link inside the source
+- **WHEN** the source contains a symbolic link
+- **THEN** rclone does not follow it and nothing is read through it
 
 ### Requirement: rclone runs with a minimal environment
 rclone SHALL run with an allow-listed environment containing only what it needs (`PATH` and a throwaway `HOME`). The child's environment SHALL NOT contain `SUPERVISOR_TOKEN` or any `RCLONE_*` variable. The image SHALL contain the CA certificates needed for TLS.
@@ -135,7 +139,7 @@ The overlap check SHALL compare cloud destinations by (endpoint or host, bucket 
 - **THEN** the overlap check reports them as sharing a destination
 
 ### Requirement: Restore works from a cloud target
-The restore action of `add-restore` SHALL work for items on a cloud target: the dry run and the copy SHALL use `rclone copy` from the item's remote prefix to the item's source (and the undo folder), under a restore policy that confines the destinations exactly as for a mounted target, with the same dry run, hold-to-confirm and undo folder. Object names SHALL be treated as untrusted.
+The restore action of `add-restore` SHALL work for items on a cloud target: rclone SHALL write only into an empty staging folder owned by the add-on, fetching from the item's remote prefix what differs from the item's source, and the staging folder SHALL be applied to the source by the same restore engine, with the same link checks, dry run, hold-to-confirm and undo folder. rclone SHALL NOT write into an item's source. Object names SHALL be treated as untrusted.
 
 #### Scenario: Cloud item restored
 - **WHEN** a restore is confirmed for an item on a cloud target

@@ -83,6 +83,8 @@
     "source_hint_immich": "HomeBackup schrijft alleen naar een bron als je iets terugzet en dat bevestigt. Kies voor Immich de mediamap (UPLOAD_LOCATION).",
     "delete_full_only": "Verwijderen op het doel kan alleen in de modus Volledig.",
     "types_empty_body": "Elk item heeft een back-uptype nodig. Vernieuw de types in Instellingen.",
-    "to_settings": "Naar Instellingen"
+    "to_settings": "Naar Instellingen",
+    "cloudflare": "Cloudflare R2",
+    "storagebox": "Storage Box"
   }
 }

@@ -83,6 +83,8 @@
     "source_hint_immich": "HomeBackup only writes to a source during a restore that you confirm. For Immich, pick the media folder (UPLOAD_LOCATION).",
     "delete_full_only": "Deleting on the target is only available in Full mode.",
     "types_empty_body": "Every item needs a backup type. Refresh the types in Settings.",
-    "to_settings": "Open Settings"
+    "to_settings": "Open Settings",
+    "cloudflare": "Cloudflare R2",
+    "storagebox": "Storage Box"
   }
 }

@@ -26,6 +26,19 @@ test.each(['Enter', ' '])('holding %j for the full time confirms; releasing earl
   expect(onConfirm).toHaveBeenCalledTimes(1)
 })
 
+test.each(['disabled', 'aria-disabled'])('a hold ends when the button turns %s, and does not go on later', async (off) => {
+  const onConfirm = vi.fn()
+  const button = (props = {}) => <HoldConfirm label="Delete" icon={Trash2} holdDuration={200} onConfirm={onConfirm} {...props} />
+  const { rerender } = render(button())
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Delete' }), { button: 0 })
+  await hold(60)
+  rerender(button({ [off]: true }))
+  await hold(300)
+  rerender(button())
+  await hold(300)
+  expect(onConfirm).not.toHaveBeenCalled()
+})
+
 test('a pointer released early cancels; a full hold confirms', async () => {
   const onConfirm = vi.fn()
   render(<HoldConfirm label="Delete" icon={Trash2} holdDuration={200} onConfirm={onConfirm} />)

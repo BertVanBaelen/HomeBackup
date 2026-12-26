@@ -53,3 +53,18 @@ test('every restore message, note and step text exists in en and nl', () => {
     expect(keys(nl1), k).toContain(k)
   }
 })
+
+test('every cloud, data-leaving and cloud-restore code the backend sends exists in en and nl', () => {
+  const codes = [
+    ...['provider', 'account', 'bucket', 'key_id', 'host', 'user', 'host_key', 'folder', 'secret', 'type', 'delete', 'compress', 'path',
+      'source_file', 'secret_failed', 'secret_missing', 'source_missing', 'host_key_refused', 'clock', 'credentials', 'place_missing',
+      'budget'].map((c) => `cloud_${c}`),
+    'rclone_shape', 'rclone_failed', 'rclone_partial', 'step_cloud_copy', 'why_cloud_copy',
+    ...['changed', 'plaintext', 'plaintext_nfs', 'homeassistant', 'homeassistant_cloud', 'backup', 'private'].map((c) => `leaving_${c}`),
+    'step_fetch', 'why_fetch', 'step_fetch_check', 'why_fetch_check', 'restore_fetch_failed', 'restore_file_and_folder',
+  ].map((c) => `msg.${c}`)
+  for (const k of codes) {
+    expect(keys(en1), k).toContain(k)
+    expect(keys(nl1), k).toContain(k)
+  }
+})

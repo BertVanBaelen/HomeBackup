@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from homebackup.config import SCHEMA_VERSION
 from homebackup.models import Item, Target
 from homebackup.plans import compress_error
 from homebackup.store import Store
@@ -39,13 +40,13 @@ def test_a_released_file_loads_with_compress_off_and_is_not_rewritten(tmp_path):
     assert (tmp_path / CONFIG).read_bytes() == before
     store.save_settings(store.settings)  # a save is what rewrites it
     saved = yaml.safe_load((tmp_path / CONFIG).read_text(encoding="utf-8"))
-    assert saved["version"] == 2 and all(i["compress"] is False for i in saved["items"])
+    assert saved["version"] == SCHEMA_VERSION and all(i["compress"] is False for i in saved["items"])
 
 
-def test_a_saved_file_is_version_2_and_keeps_compress(client, tmp_path):
+def test_a_saved_file_is_stamped_and_keeps_compress(client, tmp_path):
     created = client.post("/api/v1/items", json=body()).json()
     saved = yaml.safe_load((tmp_path / CONFIG).read_text(encoding="utf-8"))
-    assert saved["version"] == 2
+    assert saved["version"] == SCHEMA_VERSION
     assert next(i for i in saved["items"] if i["id"] == created["id"])["compress"] is True
     assert all(i["compress"] is False for i in saved["items"] if i["id"] != created["id"])
 

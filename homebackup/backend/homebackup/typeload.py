@@ -212,7 +212,7 @@ def _meta(raw: bytes, folder: Path) -> dict:
         raise PlanError("type_id_invalid", id=str(tid)[:40])
     if tid != folder.name:
         raise PlanError("type_id_mismatch", id=tid, folder=folder.name)
-    if tid in BUILTIN_IDS:
+    if tid in (*BUILTIN_IDS, "core"):  # "core" marks HomeBackup's own steps, which skip the type allow-list
         raise PlanError("type_id_reserved", id=tid)
     name = meta.get("name")
     if not isinstance(name, str) or not 1 <= len(name) <= 40:

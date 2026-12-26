@@ -15,7 +15,8 @@ FROM ${BUILD_FROM}
 # so the GNU/util-linux versions are installed; cifs-utils and nfs-utils provide the share mount helpers.
 # tar and zstd are for the Compress option: GNU tar replaces BusyBox's (which lacks what the archive steps use),
 # and tar starts zstd itself for --zstd. The CI image job checks that the tar first in PATH reports GNU tar.
-RUN apk add --no-cache rsync coreutils util-linux blkid mount umount findutils cifs-utils nfs-utils tar zstd
+# rclone is for cloud targets (R2, Storage Box); its TLS connections need ca-certificates.
+RUN apk add --no-cache rsync coreutils util-linux blkid mount umount findutils cifs-utils nfs-utils tar zstd rclone ca-certificates
 WORKDIR /app
 COPY backend/pyproject.toml ./
 COPY backend/homebackup ./homebackup

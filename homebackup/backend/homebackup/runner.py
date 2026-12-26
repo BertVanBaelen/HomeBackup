@@ -8,15 +8,17 @@ import shutil
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import archive
+from . import archive, cloud
 from .archive import ArchiveError
-from .models import Message, Progress, RunDetail, StepResult
+from .leaving import look
+from .models import Message, Progress, RunDetail, StepResult, Target
 from .overlap import overlaps
 from .plans import FILE_PLACEHOLDER, PlanError, mountpoint
-from .system import parse_progress, parse_stats
+from .system import parse_progress, parse_stats, rclone_line, rclone_stats
 
 # a password typed into a target's mount options (the Password field is the place for it) never reaches a log
 SECRET_OPTION = re.compile(r"(?i)\b(pass(?:word)?)=[^,\s]*")
@@ -133,6 +135,9 @@ class Runner:
                 continue
             if item_id not in self.s.items:  # deleted while queued
                 continue
+            # looked at again: the item or its target may have been edited while it waited. Not run, so it stays due
+            if trigger == "scheduled" and self.s.held(self.s.items[item_id]):
+                continue
             self.current_item = item_id
             self._task = asyncio.create_task(self.execute(item_id, trigger))
             await asyncio.gather(self._task, return_exceptions=True)
@@ -151,6 +156,9 @@ class Runner:
         s.history.save(run)
         log = lambda level, msg: s.history.log(run.id, level, msg, s.clock())
         log("INFO", f"Run started · {trigger} · {item.name}")
+        if leaves := look(item, target):
+            log("INFO" if leaves.state == "note" else "WARN",
+                f"{item.source} leaves your network: to {target.name}, {leaves.where}")
 
         failure: Message | None = plan.error
         notes: list[Message] = []  # type findings that cap the result at Warning
@@ -259,6 +267,13 @@ class Runner:
                         if step.argv[:1] == ["rsync"]:
                             await asyncio.to_thread(archive.refuse_links, mp, step.argv[-1])
                     st.exit_code = None
+                if argv[0] == "rclone":
+                    st.exit_code = -1  # until it starts: without its config it failed, it was not skipped
+                    failure = self._cloud_config(target, tmp, log)
+                    if failure:
+                        continue
+                    argv = cloud.with_config(argv, tmp)
+                    st.exit_code = None
                 raw = None
                 if planned.capture:
                     tmp.mkdir(parents=True, exist_ok=True)
@@ -317,6 +332,17 @@ class Runner:
                         warn_exit = code
                     elif code != 0:
                         failure = Message(code="rsync_failed", params={"exit_code": code})
+                elif prog == "rclone":
+                    stats = rclone_stats(lines)
+                    # nothing is ever deleted, and what the target holds in total is not known: no stored_bytes
+                    run.files, run.bytes, run.deleted = stats.get("files", 0), stats.get("bytes", 0), 0
+                    run.exit_code = code
+                    if code == 10 and not cloud.uploads_failed(lines):  # its exit code hides other errors
+                        notes.insert(0, Message(code="cloud_budget", params={"hours": cloud.budget(target)}))
+                    elif code in cloud.WARNING_EXITS and run.files:  # with nothing uploaded it is not partial
+                        notes.insert(0, Message(code="rclone_partial", params={"exit_code": code}))
+                    elif code != 0:
+                        failure = cloud.problem(target, lines, code)
                 elif code != 0:
                     failure = Message(code="step_failed", params={"step": st.n, "exit_code": code})
         except asyncio.CancelledError:
@@ -431,6 +457,19 @@ class Runner:
             return bad, []
         return None, notes
 
+    def _cloud_config(self, target: Target, tmp: Path, log) -> Message | None:
+        """Writes the run's own rclone.conf into `tmp`, or says why it cannot."""
+        secret = self.s._stored_secret(target)
+        if secret is None:
+            return Message(code="cloud_secret_missing")
+        tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            cloud.write_config(target, secret, tmp)
+        except ValueError as e:  # a control character, in a file edited by hand; the text names the key, not the value
+            log("ERROR", str(e))
+            return Message(code="cloud_secret")
+        return None
+
     async def _clear_mountpoint(self, run: RunDetail, umount: StepResult | None, path: str, log):
         # off the loop: a stale mount of a dead share can block both calls (mount needs an existing mount point)
         await asyncio.to_thread(Path(path).mkdir, parents=True, exist_ok=True)
@@ -487,10 +526,33 @@ class Runner:
         return f"Dry run: would write {path} (replaces {size} bytes)"
 
     async def _step(self, run: RunDetail, st: StepResult, argv: list[str], log, stdout_to: str | int | None = None,
-                    shown: list[str] | None = None) -> tuple[int, list[str]]:
+                    shown: list[str] | None = None,
+                    on_skip: Callable[[str, int], None] | None = None) -> tuple[int, list[str]]:
+        """Runs one program -> (exit code, its lines). rclone's last statistics line, as printed, comes last (for
+        rclone_stats) and is not logged; `on_skip` gets each object, with its size, that a dry run would copy."""
         lines: list[str] = []
+        last_stats: list[str] = []
+
+        def on_rclone(line: str):
+            stats, skipped, level, text = rclone_line(line)
+            if stats is not None:
+                last_stats[:] = [line]
+                done, total = stats.get("bytes") or 0, stats.get("totalBytes") or 0  # the total grows while it lists
+                self.progress = Progress(run_id=run.id, percent=min(100, 100 * done / total) if total else 0,
+                                         bytes_done=done, bytes_total=total, speed=int(stats.get("speed") or 0),
+                                         eta_s=int(stats.get("eta") or 0))
+            elif skipped:
+                if on_skip and skipped["skipped"] == "copy":
+                    on_skip(skipped["object"], skipped["size"])
+            else:
+                for part in text.splitlines():
+                    lines.append(part)
+                    log(level, part)
 
         def on_line(line: str):
+            if argv[0] == "rclone":
+                on_rclone(line)
+                return
             if argv[0] == "rsync" and (p := parse_progress(line)):
                 done, pct, speed, eta = p
                 total = int(done * 100 / pct) if pct else 0
@@ -512,4 +574,4 @@ class Runner:
         st.exit_code = code
         log("INFO", f"exit {code} · {st.duration_s} s")
         self.s.history.save(run)
-        return code, lines
+        return code, lines + last_stats

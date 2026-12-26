@@ -192,3 +192,71 @@ test('a valid config file shows no alert', async () => {
   await screen.findByRole('region', { name: 'Running now' })
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+describe('cloud and data leaving', () => {
+  const quiet = { ...api.status as object, running: [], attention: [], queue: [] }
+  const base = (api.items as ItemView[])[4]
+  const leaving = (state: string) => ({ where: 'h/b', state: state as 'needed', at: null, warnings: [] })
+  afterEach(() => i18n.changeLanguage('en'))
+
+  test('an item that waits for acceptance, or is pending, says so and links to the plan preview', async () => {
+    mockApi({ status: quiet, items: ['needed', 'pending', 'note', 'acknowledged', null].map((state, n) =>
+      ({ ...base, id: `x${n}`, name: `item ${n}`, leaving: state && leaving(state) })) })
+    renderPage(<Dashboard />)
+    const waits = await screen.findAllByRole('link', { name: 'Scheduled runs wait until you accept that this data leaves your network' })
+    const confirm = screen.getAllByRole('link', { name: 'Sends sensitive data out of your network: please confirm' })
+    for (const [links, id] of [[waits, 'x0'], [confirm, 'x1']] as const) {
+      expect(links).toHaveLength(2) // laptop row and phone card
+      for (const l of links) expect(l).toHaveAttribute('href', `/items/${id}/plan`)
+    }
+  })
+
+  test('a held item shows that it waits instead of a next run time; a pending one keeps its time', async () => {
+    mockApi({ status: quiet, items: ['needed', 'pending'].map((state, n) =>
+      ({ ...base, id: `x${n}`, name: `item ${n}`, leaving: leaving(state), ...(state === 'needed' && { next_run: null }) })) })
+    renderPage(<Dashboard />)
+    const row = async (name: string) => within((await screen.findAllByRole('link', { name }))[0].closest('li')!)
+    const held = await row('item 0')
+    expect(held.getAllByText('Waiting for your acceptance')).toHaveLength(2) // laptop column and phone line
+    expect(held.queryByText(/Tomorrow/)).not.toBeInTheDocument()
+    const pending = await row('item 1')
+    expect(pending.getByText('Tomorrow, 01:30')).toBeInTheDocument()
+    expect(pending.getByText('Next Tomorrow, 01:30')).toBeInTheDocument()
+  })
+
+  test('in Dutch', async () => {
+    await i18n.changeLanguage('nl')
+    mockApi({ status: quiet, items: [{ ...base, leaving: leaving('needed') }] })
+    renderPage(<Dashboard />)
+    expect(await screen.findAllByRole('link', { name: 'Geplande runs wachten tot je aanvaardt dat deze gegevens je netwerk verlaten' }))
+      .toHaveLength(2)
+  })
+
+  test('a disabled item reads disabled, also when nobody accepted yet', async () => {
+    mockApi({ status: quiet, items: [{ ...base, enabled: false, next_run: null, leaving: leaving('needed') }] })
+    renderPage(<Dashboard />)
+    expect((await screen.findAllByRole('link', { name: base.name })).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Waiting for your acceptance')).not.toBeInTheDocument()
+  })
+
+  test('a cloud item that is still preparing shows no 0 B / 0 B', async () => {
+    const cloud = { ...(api.targets as object[])[2], id: 'tg8', name: 'r2', kind: 'cloud', provider: 'cloudflare' }
+    const running = { run_id: base.last_run!.id, percent: 0, bytes_done: 0, bytes_total: 0, speed: 0, eta_s: 0 }
+    mockApi({ status: { ...quiet, running: [running] }, targets: [cloud],
+      items: [{ ...base, target_id: 'tg8', last_run: { ...base.last_run!, status: 'running' } }] })
+    renderPage(<Dashboard />)
+    expect(await screen.findByText('Preparing the upload…')).toBeInTheDocument()
+    expect(screen.queryByText(/0 B/)).not.toBeInTheDocument()
+  })
+
+  test('a cloud item shows no size of the target and never 0 B', async () => {
+    const cloud = { ...(api.targets as object[])[2], id: 'tg8', name: 'r2', kind: 'cloud', provider: 'cloudflare' }
+    mockApi({ status: quiet, targets: [cloud], items: [{
+      ...base, target_id: 'tg8', last_run: { ...base.last_run!, bytes: 0, message: null },
+      stored: { kind: 'synced', bytes: 5 * 1024 ** 3, source_bytes: null, at: '2026-11-08T01:30:00+01:00' },
+    }] })
+    renderPage(<Dashboard />)
+    expect((await screen.findAllByRole('link', { name: base.name })).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/On target|Synchronised|0 B/)).not.toBeInTheDocument()
+  })
+})

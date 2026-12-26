@@ -1,5 +1,6 @@
 """The one façade the API talks to: config file, run history, runner, backup types and the host."""
 
+import asyncio
 import contextlib
 import logging
 import os
@@ -15,12 +16,14 @@ from zoneinfo import ZoneInfo
 
 from croniter import croniter
 
+from . import cloud, ha
 from . import fixtures as fx
-from . import ha
 from .config import ConfigFile, new_id
 from .entities import Publisher, item_states
 from .history import History
+from .leaving import look
 from .models import (
+    Ack,
     Attention,
     BackupType,
     Check,
@@ -31,6 +34,7 @@ from .models import (
     Item,
     ItemCheck,
     ItemView,
+    Leaving,
     Listing,
     Message,
     Plan,
@@ -47,8 +51,8 @@ from .models import (
     TargetView,
 )
 from .overlap import overlaps, related
-from .plans import BUILTIN_TYPES, PlanError, build_plan, compress_error, load_types, mountpoint, type_ctx
-from .policy import SOURCE_ROOTS, under
+from .plans import BUILTIN_TYPES, PlanError, build_plan, item_error, load_types, mountpoint, type_ctx
+from .policy import RCLONE_PROBE_FILE, SOURCE_ROOTS, rclone_error, under
 from .restore import restorable, space_error
 from .runner import Conflict, Runner
 from .system import Exec, FakeExec, parse_blkid_export, port_open, real_exec
@@ -65,6 +69,11 @@ class BadPath(Exception):
     pass
 
 
+def _identity(t: Target) -> tuple:
+    """A saved secret belongs to this: a NAS password never goes to a provider, or the other way round."""
+    return t.kind, t.provider, t.protocol
+
+
 class Refused(Exception):
     """A save or a restore the rules refuse; `message` is the reason the UI translates."""
 
@@ -74,6 +83,9 @@ class Refused(Exception):
 
 
 BROWSE_LIMIT = 500
+# Test target of a cloud target, all of it: --contimeout covers connecting only, and a server that accepts and then says
+# nothing would hold rclone for minutes
+PROBE_SECONDS = 50
 LOG_LEVELS = {"info": logging.INFO, "warning": logging.WARNING, "debug": logging.DEBUG}
 
 
@@ -203,8 +215,10 @@ class Store:
     def save_item(self, item: Item, item_id: str | None = None) -> Item:
         if item.target_id not in self.targets:
             raise KeyError(item.target_id)
-        item = item.model_copy(update={"id": item_id or new_id("it")})  # the server owns the id, whatever the body says
-        if e := compress_error(item, self.targets[item.target_id]):
+        stored = self.items.get(item_id) if item_id else None
+        # the server owns the id and the consent, whatever the body says
+        item = item.model_copy(update={"id": item_id or new_id("it"), "ack": stored.ack if stored else None})
+        if e := item_error(item, self.targets[item.target_id]):
             raise Refused(e)
         self.cfg.check_writable()
         items = self.cfg.config.items
@@ -214,6 +228,31 @@ class Store:
             items[next(i for i, x in enumerate(items) if x.id == item_id)] = item  # StopIteration -> 404
         self.cfg.save()
         return item
+
+    def leaving(self, item: Item) -> Leaving | None:
+        """What leaves the network with this item, saved or not, judged by the consent that is stored."""
+        target = self.targets.get(item.target_id)
+        saved = self.items.get(item.id)
+        return look(item.model_copy(update={"ack": saved.ack if saved else None}), target) if target else None
+
+    def held(self, item: Item) -> bool:
+        """Data would leave and nobody agreed: no schedule may start this item."""
+        found = self.leaving(item)
+        return found is not None and found.state == "needed"
+
+    def acknowledge(self, item_id: str, source: str, where: str) -> Item:
+        """Records the user's yes to `source` going to `where`; raises Refused when the item is no longer that."""
+        self.cfg.check_writable()
+        items = self.cfg.config.items
+        i = next(i for i, x in enumerate(items) if x.id == item_id)
+        item = items[i]
+        found = self.leaving(item)
+        if found is None or (source, where) != (item.source, found.where):
+            raise Refused(Message(code="leaving_changed"))
+        ack = Ack(target_id=item.target_id, source=source, where=where, at=self.clock())
+        items[i] = item.model_copy(update={"ack": ack})
+        self.cfg.save()
+        return items[i]
 
     def delete_item(self, item_id: str):
         if self.runner.current and self.runner.current.item_id == item_id:
@@ -237,7 +276,7 @@ class Store:
         return ItemView(**item.model_dump(), next_run=self._next_run(item),
                         last_run=next(iter(self.history.for_item(item.id, 1)), None),
                         recent=[r.status for r in finished[:14]][::-1], last_success=ok.started if ok else None,
-                        stored=stored)
+                        stored=stored, leaving=self.leaving(item))
 
     def entity_states(self) -> dict[str, dict]:
         """What Home Assistant shows for every item: entity id -> {"state", "attributes"}."""
@@ -248,7 +287,9 @@ class Store:
         return out
 
     def _next_run(self, item: Item) -> datetime | None:
-        return self._next_runs(item.schedule, 1)[0] if item.enabled and croniter.is_valid(item.schedule) else None
+        if not item.enabled or not croniter.is_valid(item.schedule) or self.held(item):
+            return None
+        return self._next_runs(item.schedule, 1)[0]
 
     def _next_runs(self, cron: str, n: int) -> list[datetime]:
         it = croniter(cron, self.clock().astimezone(ZoneInfo(self.tz)))
@@ -264,7 +305,7 @@ class Store:
         if target is None:
             checks.append(Check(level="error", message=Message(code="target_unknown")))
         else:
-            if e := compress_error(item, target):
+            if e := item_error(item, target):
                 checks.append(Check(level="error", message=e))
             if item.compress and any(under(item.source, r) for r in ("/media", "/backup")):  # barely compressible
                 checks.append(Check(level="warning", message=Message(code="compress_media")))
@@ -278,14 +319,14 @@ class Store:
                 else:
                     reason = {"reason": m.error.code, **m.error.params} if m.error else {}
                     checks.append(Check(level="error", message=Message(code="type_broken", params={"type": item.type, **reason})))
-            free = self.last_free.get(target.id)
+            free = None if target.kind == "cloud" else self.last_free.get(target.id)  # it may have been a share
             if free is not None:
                 checks.append(Check(level="ok" if free >= target.min_free_bytes else "warning",
                                     message=Message(code="free_space", params={"free": free, "min": target.min_free_bytes})))
             checks += overlaps(self, item)
             if loaded is not None and loaded.steps is not None:
                 plan = self.plan_for(item)
-                if plan.error and (err := Check(level="error", message=plan.error)) not in checks:  # compress_error
+                if plan.error and (err := Check(level="error", message=plan.error)) not in checks:  # item_error
                     checks.append(err)
                 try:
                     if pre := self.preflight(item):
@@ -293,10 +334,10 @@ class Store:
                         checks += [Check(level="warning", message=Message(**m)) for m in pre["notes"]]
                     if loaded.folders:
                         ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
-                        folders = [Folder(**f) for f in loaded.folders(item.model_dump(), ctx)]
+                        folders = [Folder(**f) for f in loaded.folders(item.model_dump(exclude={"ack"}), ctx)]
                 except PlanError as e:
                     checks.append(Check(level="error", message=Message(code=e.code, params=e.params)))
-        return ItemCheck(checks=checks, schedule_valid=valid,
+        return ItemCheck(checks=checks, schedule_valid=valid, leaving=self.leaving(item),
                          next_runs=self._next_runs(item.schedule, 5) if valid else [],
                          folders=folders or [Folder(path=item.source.rstrip("/") + "/", tag="full")])
 
@@ -306,10 +347,14 @@ class Store:
                           self.type_ctx())
         if plan.error is None:
             try:  # the source as it really is: a link in /share to /data passes build_plan's path check
-                self._resolve(item.source)
+                real = self._resolve(item.source)
             except BadPath:
                 return Plan(steps=[], programs=plan.programs,
                             error=Message(code="source_resolves_outside_roots", params={"source": item.source}))
+            if target.kind == "cloud" and os.path.exists(real) and not os.path.isdir(real):
+                # rclone would copy one file as <prefix>/<name>; a missing folder is left to the run
+                return Plan(steps=[], programs=plan.programs,
+                            error=Message(code="cloud_source_file", params={"source": item.source}))
         if plan.error is None and item.compress and self.archive_problem:
             return Plan(steps=[], programs=plan.programs, error=self.archive_problem)
         if notes and plan.error is None:
@@ -324,6 +369,7 @@ class Store:
             if item.compress and any(under(item.source, r) for r in ("/media", "/backup")):
                 plan.notes.append(Check(level="warning", message=Message(code="compress_media")))
             plan.notes += overlaps(self, item)
+            plan.leaving = self.leaving(item)
         return plan
 
     async def check_archive_tools(self):
@@ -353,24 +399,42 @@ class Store:
         if target is None:
             return None
         ctx = type_ctx(target, mountpoint(self.mount_root, target), False, self.type_ctx())
-        return t.preflight(item.model_dump(), ctx)
+        return t.preflight(item.model_dump(exclude={"ack"}), ctx)
 
     # --- targets -------------------------------------------------------------------------------
-    def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:
+    async def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:
+        """Raises KeyError when the target was deleted meanwhile."""
         self.cfg.check_writable()
+        secret = t.password
+        if e := cloud.target_error(t) or (cloud.secret_error(t, secret) if secret else None):
+            raise Refused(e)
+        if secret and t.kind == "cloud" and t.provider == "hetzner_storagebox":
+            secret = await cloud.obscure(self.exec, secret)
+            if secret is None:
+                raise Refused(Message(code="cloud_secret_failed"))
+            self.cfg.check_writable()  # the config may have been reloaded meanwhile
         data = t.model_dump(exclude={"password", "id"})
         targets = self.cfg.config.targets
         if target_id is None:
             target = Target(**data, id=new_id("tg"))
             targets.append(target)
         else:
-            idx = next(i for i, x in enumerate(targets) if x.id == target_id)
+            idx = next((i for i, x in enumerate(targets) if x.id == target_id), None)
+            if idx is None:
+                raise KeyError(target_id)
             target = Target(**data, id=target_id)
+            if _identity(targets[idx]) != _identity(target):  # before the save: it may fail halfway
+                self.cfg.delete_password(target_id)
             targets[idx] = target
         self.cfg.save()
-        if t.password:
-            self.cfg.set_password(target, t.password)
+        if secret:
+            self.cfg.set_password(target, secret)
         return target
+
+    def _stored_secret(self, t: Target) -> str | None:
+        """The saved secret, if it was saved for the same kind of target as `t` is (now, perhaps unsaved)."""
+        saved = self.targets.get(t.id)
+        return self.cfg.secret(t) if saved and _identity(saved) == _identity(t) else None
 
     def delete_target(self, target_id: str):
         if any(i.target_id == target_id for i in self.items.values()):
@@ -386,6 +450,8 @@ class Store:
         return parse_blkid_export("\n".join(lines))
 
     async def target_status(self, t: Target, devices: list[Device]) -> TargetStatus:
+        if t.kind == "cloud":  # no connection, on a page load or for a due item: an unreachable provider fails the run
+            return TargetStatus(ok=True)
         if t.kind == "drive":
             dev = next((d for d in devices if (d.uuid if t.find_by == "uuid" else d.label) == t.ident), None)
             if dev is None:
@@ -397,22 +463,25 @@ class Store:
 
     async def target_views(self) -> list[TargetView]:
         devices = await self.devices()
-        return [TargetView(**t.model_dump(), password_set=self.cfg.has_password(t.id),
+        return [TargetView(**t.model_dump(), password_set=self.cfg.has_password(t),
                            status=await self.target_status(t, devices),
                            used_by=[i.id for i in self.items.values() if i.target_id == t.id])
                 for t in self.targets.values()]
 
     async def test_target(self, t: TargetIn) -> TargetTest:
         """Find, mount read/write at a mount point of its own, write a probe file, check free space, always unmount.
+        A cloud target has no mount: see _test_cloud.
         Raises InUse while a run uses or has queued this target: refused, not queued."""
         if t.id and any(self.items[i].target_id == t.id for i in self.runner.busy() if i in self.items):
             raise InUse(t.id)
+        if t.kind == "cloud":  # before set_password below: a typed cloud secret is never written as a credentials file
+            return await self._test_cloud(t)
         # never the saved target's mount point (a run may use it at any moment); a typed (unsaved) password goes in a
         # temporary credentials file, never over the saved one
         probe = Target(**t.model_dump(exclude={"password", "id"}), id=f"test-{uuid.uuid4().hex[:6]}")
         if t.password:
             self.cfg.set_password(probe, t.password)
-        cred = self.cfg.cred_path(t.id if t.id and not t.password else probe.id)
+        cred = self.cfg.cred_path(t.id if not t.password and self._stored_secret(t) is not None else probe.id)
         mp = mountpoint(self.mount_root, probe)
         sink: list[str] = []
         device, mounted = None, False
@@ -467,6 +536,46 @@ class Store:
             return TargetTest(ok=False, device=device,
                               problem=Message(code="umount_failed", params={"exit_code": umount}))
         return result
+
+    async def _test_cloud(self, t: TargetIn) -> TargetTest:
+        """List the target folder, write a probe object and delete it, with a config of its own that goes afterwards.
+        A typed secret is used for this test only."""
+        def failed(code: str) -> TargetTest:
+            return TargetTest(ok=False, problem=Message(code=code))
+
+        target = Target(**t.model_dump(exclude={"password"}))
+        if e := cloud.target_error(target) or (cloud.secret_error(target, t.password) if t.password else None):
+            return TargetTest(ok=False, problem=e)
+        secret = t.password or self._stored_secret(target)
+        if t.password and target.provider == "hetzner_storagebox":
+            secret = await cloud.obscure(self.exec, t.password)
+            if secret is None:
+                return failed("cloud_secret_failed")
+        if secret is None:
+            return failed("cloud_secret_missing")
+        folder = self.data_dir / "tmp" / f"test-{uuid.uuid4().hex[:6]}"
+        folder.mkdir(mode=0o700, parents=True)
+        try:
+            try:
+                cloud.write_config(target, secret, folder)
+            except ValueError:  # a control character in a secret file edited by hand
+                return failed("cloud_secret")
+            root, probe = cloud.remote_path(target), cloud.remote_path(target, RCLONE_PROBE_FILE)
+            async with asyncio.timeout(PROBE_SECONDS):
+                for command, remote in (("lsf", root), ("touch", probe), ("deletefile", probe)):
+                    argv = cloud.probe_argv(command, remote)
+                    if e := rclone_error(argv, remote):
+                        return TargetTest(ok=False, problem=e)
+                    lines: list[str] = []
+                    code = await self.exec(cloud.with_config(argv, folder), lines.append)
+                    if code != 0:
+                        return TargetTest(ok=False, problem=cloud.problem(target, lines, code))
+            return TargetTest(ok=True)
+        except TimeoutError:
+            unreachable = Message(code="host_unreachable", params={"host": cloud.address(target)})
+            return TargetTest(ok=False, problem=unreachable)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def plan_for_target(self, item: Item, target: Target, cred: str) -> Plan:
         return build_plan(item, target, self.types, self.mount_root, cred)

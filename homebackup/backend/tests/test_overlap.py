@@ -1,6 +1,11 @@
 import asyncio
 
+import pytest
+from test_cloud_target import BOX, R2, target
+
+from homebackup import cloud
 from homebackup.models import Item
+from homebackup.overlap import Dest, footprint
 
 
 def add(store, **kw) -> Item:
@@ -77,3 +82,61 @@ def test_plan_preview_notes_carry_levels(store):
     extra = add(store, delete=True, target_path="music")
     notes = store.plan_for(extra, notes=True).notes
     assert any(n.level == "error" and n.message.code == "overlap_delete" for n in notes)
+
+
+# --- cloud targets: judged by where they point, not by target id ------------------------------------
+def cloud_item(store, id: str, base: dict = R2, path: str = "docs", source: str = "/share/documents",
+               **target_fields) -> Item:
+    """An item on a cloud target of its own."""
+    t = target(base, id=f"tg_{id}", **target_fields)
+    store.cfg.config.targets.append(t)
+    return add(store, id=id, name=id, target_id=t.id, target_path=path, source=source)
+
+
+@pytest.mark.parametrize("path,source,code", [
+    ("docs", "/share/documents", "overlap_duplicate"),
+    ("docs", "/share/other", "overlap_shared"),
+    ("docs/old", "/share/documents", "overlap_shared"),
+])
+def test_two_targets_on_one_bucket(store, path, source, code):
+    first = cloud_item(store, "first")
+    second = cloud_item(store, "second", path=path, source=source)
+    assert codes(store, first) == codes(store, second) == [("warning", code)]  # as parent and as child
+
+
+@pytest.mark.parametrize("path,target_fields", [
+    ("docs", {"account_id": "f" * 32}),
+    ("docs", {"jurisdiction": "eu"}),
+    ("docs", {"bucket": "other-bucket"}),
+    ("Docs", {}),
+    ("docs2", {}),
+])
+def test_other_cloud_places_do_not_overlap(store, path, target_fields):
+    first = cloud_item(store, "first")
+    second = cloud_item(store, "second", path=path, **target_fields)
+    assert codes(store, first) == codes(store, second) == []
+
+
+def test_a_storage_box_base_folder_and_prefix_make_one_path(store):
+    first = cloud_item(store, "first", BOX, "b/c", folder="a")
+    second = cloud_item(store, "second", BOX, "c", folder="a/b")
+    assert codes(store, first) == codes(store, second) == [("warning", "overlap_duplicate")]
+    assert codes(store, cloud_item(store, "third", BOX, "b/c", folder="a", host="u9.your-storagebox.de")) == []
+
+
+def test_a_cloud_and_a_share_target_never_overlap(store):
+    extra = cloud_item(store, "extra", path="music", source="/media/music")  # as music-to-nas on the share
+    assert codes(store, extra) == codes(store, store.items["it2"]) == []
+
+
+def test_a_cloud_footprint_is_the_place_and_the_prefix_without_a_plan(store, monkeypatch):
+    extra = cloud_item(store, "extra", path="./Docs//x/")
+    monkeypatch.setattr(store, "plan_for", lambda *a: pytest.fail("no plan is read"))
+    t = store.targets[extra.target_id]
+    assert footprint(store, extra, t) == [Dest((cloud.address(t), "my-bucket-1", "Docs", "x"), False)]
+
+
+def test_check_item_shows_no_free_space_for_a_cloud_target(store):
+    extra = cloud_item(store, "extra")
+    store.last_free[extra.target_id] = 10**12  # it was a share before
+    assert "free_space" not in [c.message.code for c in store.check_item(extra).checks]

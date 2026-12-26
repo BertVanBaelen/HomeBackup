@@ -1,7 +1,7 @@
 name: HomeBackup
-version: "0.8.0"
+version: "0.9.0"
 slug: homebackup
-description: Back up Home Assistant, Immich and media to USB drives and network shares with rsync.
+description: Back up Home Assistant, Immich and media to USB drives, network shares and cloud storage.
 url: https://github.com/BertVanBaelen/HomeBackup
 arch:
   - amd64

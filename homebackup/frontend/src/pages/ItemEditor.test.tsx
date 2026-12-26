@@ -260,3 +260,136 @@ describe('Compress', () => {
     expect(alert).not.toHaveTextContent(code)
   })
 })
+
+describe('cloud target', () => {
+  const it5item = api['items/it5'] as object
+  const targets = api.targets as object[]
+  const cloud = { ...(targets[2] as object), id: 'tg8', name: 'r2', kind: 'cloud', protocol: null, host: null, share: null, provider: 'cloudflare', bucket: 'my-backups' }
+  const box = { ...cloud, id: 'tg9', name: 'box', provider: 'hetzner_storagebox' }
+  const onCloud = { ...it5item, target_id: 'tg8' }
+  const where = '0123.r2.cloudflarestorage.com/my-backups'
+  const leaving = (state: string) => ({
+    where, state, at: null,
+    warnings: [{ level: 'error', message: { code: 'leaving_homeassistant', params: { cloud: 1 } } }],
+  })
+  const check = (state: string) => ({ ...(api['POST items/check'] as object), leaving: leaving(state) })
+  const mock = (more: Record<string, unknown> = {}) => mockApi({
+    targets: [...targets, cloud, box], 'items/it5': onCloud, 'POST items/check': check('needed'), 'PUT items/it5': onCloud, ...more,
+  })
+  const hold = async (name: string) => {
+    const button = await screen.findByRole('button', { name })
+    fireEvent.pointerDown(button, { button: 0 })
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    fireEvent.pointerUp(button)
+  }
+  afterEach(() => vi.useRealTimers())
+
+  test('delete and compress are off and say why; the target names its provider', async () => {
+    mock()
+    renderPage(<ItemEditor />, it5)
+    const del = await screen.findByRole('switch', { name: /Delete files on the target/ })
+    const compress = screen.getByRole('switch', { name: 'Compress' })
+    for (const s of [del, compress]) {
+      expect(s).toBeDisabled()
+      expect(s).toHaveAttribute('aria-checked', 'false')
+    }
+    expect(del).toHaveAccessibleDescription(/copy-only/)
+    expect(compress).toHaveAccessibleDescription(/Compress does not work with cloud targets/)
+    expect(screen.queryByRole('button', { name: /turn on/i })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Target')).toHaveTextContent('r2 · Cloudflare R2')
+    await choose('Target', 'box · Storage Box')
+  })
+
+  test('an item that already has delete and compress on can switch them off', async () => {
+    mock({ 'items/it5': { ...onCloud, delete: true, compress: true } })
+    renderPage(<ItemEditor />, it5)
+    for (const name of [/Delete files on the target/, 'Compress']) {
+      const s = await screen.findByRole('switch', { name })
+      expect(s).toBeEnabled()
+      await userEvent.click(s)
+      expect(s).toHaveAttribute('aria-checked', 'false')
+      expect(s).toBeDisabled()
+    }
+  })
+
+  test('the banner warns, and holding its button saves and then accepts where the data goes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls = mock({ 'POST items/it5/acknowledge': onCloud })
+    renderPage(<ItemEditor />, it5)
+    const banner = await screen.findByRole('region', { name: 'This data leaves your network' })
+    expect(within(banner).getByText(/secrets\.yaml, \.storage, certificates/)).not.toHaveTextContent('--exclude')
+    expect(within(banner).getByText(`Goes to ${where}`)).toBeInTheDocument()
+    expect(within(banner).getByText('Not accepted yet: scheduled runs wait until you accept.')).toBeInTheDocument()
+    await hold('Hold to save and accept')
+    expect(await screen.findByText('navigated away')).toBeInTheDocument()
+    expect(writes(calls).map((c) => c.call)).toEqual(['PUT items/it5', 'POST items/it5/acknowledge'])
+    expect(writes(calls)[1]).toMatchObject({ body: { source: '/homeassistant', where } })
+  })
+
+  test('Save alone still saves, without accepting', async () => {
+    const calls = mock()
+    renderPage(<ItemEditor />, it5)
+    await screen.findByRole('button', { name: 'Hold to save and accept' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('navigated away')
+    expect(writes(calls).map((c) => c.call)).toEqual(['PUT items/it5'])
+  })
+
+  test('no yes while the warning on screen is still about an earlier source', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mock()
+    renderPage(<ItemEditor />, it5)
+    const button = await screen.findByRole('button', { name: 'Hold to save and accept' })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.change(screen.getByLabelText('Source folder'), { target: { value: '/share/photos' } })
+    expect(button).toBeDisabled()
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await waitFor(() => expect(button).toBeEnabled())
+  })
+
+  test('a note has no accept button', async () => {
+    mock({ 'POST items/check': check('note') })
+    renderPage(<ItemEditor />, it5)
+    await screen.findByRole('region', { name: 'This data leaves your network' })
+    expect(screen.queryByRole('button', { name: 'Hold to save and accept' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Not accepted yet/)).not.toBeInTheDocument()
+  })
+
+  test('a failed acceptance is shown, and the next save updates the item that now exists', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls = mock({
+      'POST items': { ...onCloud, id: 'it9' }, 'PUT items/it9': { ...onCloud, id: 'it9' },
+      'POST items/it9/acknowledge': new Response(JSON.stringify({ detail: { code: 'leaving_changed', params: {} } }), { status: 409 }),
+    })
+    renderPage(<ItemEditor />, { path: '/items/new', url: '/items/new' })
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'new' } })
+    fireEvent.change(screen.getByLabelText('Source folder'), { target: { value: '/homeassistant' } })
+    fireEvent.change(screen.getByLabelText('Folder on the target'), { target: { value: 'ha' } })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await hold('Hold to save and accept')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Saved, but not accepted: The item changed after this warning was shown.')
+    expect(screen.queryByText('navigated away')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('navigated away')
+    expect(writes(calls).map((c) => c.call)).toEqual(['POST items', 'POST items/it9/acknowledge', 'PUT items/it9'])
+  })
+
+  test('no second yes while the save is under way: it would create the new item twice', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls = mock()
+    const real = fetch
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const answer = real(url, init)
+      return init?.method === 'POST' && url.endsWith('/items') ? new Promise<Response>(() => {}) : answer
+    })
+    renderPage(<ItemEditor />, { path: '/items/new', url: '/items/new' })
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'new' } })
+    fireEvent.change(screen.getByLabelText('Source folder'), { target: { value: '/homeassistant' } })
+    fireEvent.change(screen.getByLabelText('Folder on the target'), { target: { value: 'ha' } })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await hold('Hold to save and accept')
+    expect(within(screen.getByRole('region', { name: 'This data leaves your network' })).getByRole('button')).toBeDisabled()
+    expect(writes(calls).map((c) => c.call)).toEqual(['POST items'])
+  })
+})
