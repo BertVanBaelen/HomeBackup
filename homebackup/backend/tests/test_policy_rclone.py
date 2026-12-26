@@ -1,8 +1,11 @@
 """The rclone policy: it accepts the argv that cloud.py builds and nothing else (add-cloud-targets 5.1, 5.2)."""
 
+import asyncio
+import os
 from pathlib import Path
 
 import pytest
+import test_cloud_secret
 from helpers import load_approved
 from test_cloud_target import BOX, R2, target
 
@@ -11,6 +14,7 @@ from homebackup.fixtures import TARGETS
 from homebackup.models import Item, Message
 from homebackup.plans import build_plan
 from homebackup.policy import rclone_error
+from homebackup.system import real_exec
 
 SRC = "/share/docs"
 REMOTE = "hb:bucket/docs"
@@ -20,7 +24,7 @@ PROBE = "hb:bucket/.homebackup-probe"
 CONFIG = "--config={rclone_config}"
 LOG = ["--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s", "--low-level-retries=3"]
 BACKUP_OPTIONS = [CONFIG, *LOG, "--local-no-check-updated", "--max-duration=6h", "--cutoff-mode=soft"]
-FETCH_OPTIONS = [CONFIG, *LOG, f"--compare-dest={SRC}", "--no-update-dir-modtime"]
+FETCH_OPTIONS = [CONFIG, *LOG, f"--compare-dest={SRC}/", "--no-update-dir-modtime"]
 PROBE_OPTIONS = [CONFIG, "--use-json-log", "--contimeout=10s", "--retries=1", "--low-level-retries=1"]
 
 BACKUP = ["rclone", "copy", SRC, REMOTE, *BACKUP_OPTIONS]
@@ -86,9 +90,9 @@ def test_built_probes_are_accepted(base):
     "--checkers=9", "--s3-chunk-size=1G", "--exclude=x", "--size-only", "--update", "--ignore-existing",
     "--delete-during", "--inplace", "--no-check-certificate", "--cutoff-mode=hard", "--max-duration=0h",
     "--max-duration=169h", "--max-duration=06h", "--max-duration=6", "--max-duration=6h0m", "--stats=0",
-    "--retries=99", "--compare-dest=/other",
+    "--retries=99", "--compare-dest=/other", "--compare-dest=/other/", f"--compare-dest={SRC}", f"--compare-dest={SRC}//",
     "-", "--", "--dry-run=false", "--use-json-log=false", "--max-duration=6h\n", "--max-duration=٦h",
-    "--compare-dest=None", "--compare-dest", "--config={rclone_config}x", "--CONFIG={rclone_config}",
+    "--compare-dest=None/", "--compare-dest", "--config={rclone_config}x", "--CONFIG={rclone_config}",
 ])
 def test_other_options_are_refused(shape, token, at):
     argv, known = SHAPES[shape]
@@ -128,7 +132,7 @@ def test_every_option_is_there_exactly_once(shape, option):
 
 @pytest.mark.parametrize("shape, extra", [
     ("backup", ["--dry-run", "--dry-run"]), ("fetch", ["--dry-run", "--dry-run"]), ("probe", ["--dry-run"]),
-    ("backup", ["--max-duration=7h"]), ("backup", [f"--compare-dest={SRC}"]), ("backup", ["--no-update-dir-modtime"]),
+    ("backup", ["--max-duration=7h"]), ("backup", [f"--compare-dest={SRC}/"]), ("backup", ["--no-update-dir-modtime"]),
     ("backup", ["--retries=1"]), ("backup", ["--low-level-retries=1"]), ("fetch", ["--max-duration=6h"]),
     ("fetch", ["--cutoff-mode=soft"]), ("fetch", ["--local-no-check-updated"]), ("fetch", ["--retries=1"]),
     ("probe", ["--max-duration=6h"]), ("probe", ["--stats=1s"]), ("probe", ["--low-level-retries=3"]),
@@ -188,7 +192,7 @@ def test_a_backup_reads_only_a_tidy_path_in_the_mapped_folders(source):
 
 
 def fetch(source: str | None, staging: str):
-    options = [f"--compare-dest={source}" if o.startswith("--compare-dest") else o for o in FETCH_OPTIONS]
+    options = [f"--compare-dest={source}/" if o.startswith("--compare-dest") else o for o in FETCH_OPTIONS]
     return rclone_error(["rclone", "copy", REMOTE, staging, *options], REMOTE, source, staging)
 
 
@@ -203,7 +207,7 @@ def test_a_fetch_compares_with_the_real_source_which_may_be_outside_the_mapped_f
     for staging in ("/real/docs", "/real/docs/x", "/real"):
         assert_shape(fetch("/real/docs", staging), "path")
     assert_shape(fetch("/real/docs/", STAGING), "path")
-    assert_option(fetch(None, STAGING), "--compare-dest=None")
+    assert_option(fetch(None, STAGING), "--compare-dest=None/")
 
 
 @pytest.mark.parametrize("argv", [[], ["/usr/bin/rclone", *BACKUP[1:]], ["rsync", *BACKUP[1:]]])
@@ -222,3 +226,51 @@ def test_a_type_never_runs_rclone(tmp_path: Path, to):
     plan = build_plan(item(type="rsync"), to, types, Path("/mnt/hb"), "/data/secrets/x.cred")
     assert plan.steps == []
     assert plan.error == Message(code="program_not_allowed_for_type", params={"program": "rclone"})
+
+
+blank_end = pytest.mark.parametrize("blank", [" ", "\t", "\u00a0"])
+
+
+@blank_end
+def test_a_fetch_from_a_source_that_ends_in_a_blank_needs_the_slash(blank):
+    source = SRC + blank
+    argv = cloud.fetch_argv(REMOTE, STAGING, source, False)
+    assert f"--compare-dest={source}/" in argv
+    assert rclone_error(argv, REMOTE, source, STAGING) is None
+    for other in (source, SRC, SRC + "/"):
+        bad = [f"--compare-dest={other}" if a.startswith("--compare-dest") else a for a in argv]
+        assert_option(rclone_error(bad, REMOTE, source, STAGING), f"--compare-dest={other}")
+
+
+sftp = test_cloud_secret.sftp
+
+
+@test_cloud_secret.real
+@blank_end
+def test_real_a_folder_name_that_ends_in_a_blank(tmp_path, monkeypatch, sftp, blank):
+    """rclone strips blanks from the end of an option's value: it would compare with the folder next to the source."""
+    port, keys = sftp
+    monkeypatch.setattr(cloud, "SFTP_PORT", port)
+    t = target(BOX, host="127.0.0.1", username="u1", host_key=keys["ed25519"])
+    source, neighbour, staging = tmp_path / f"docs{blank}", tmp_path / "docs", tmp_path / "staging"
+    for folder, text in ((source, "good"), (neighbour, "good"), (staging, None)):
+        folder.mkdir()
+        if text:
+            (folder / "f").write_text(text)
+            os.utime(folder / "f", (1_700_000_000, 1_700_000_000))
+    it = item(source=source.as_posix(), target_path=f"copy{ord(blank)} ")
+    remote = cloud.remote_path(t, cloud.prefix(it))
+    fetch_it = cloud.fetch_argv(remote, staging.as_posix(), source.as_posix(), False)
+    assert rclone_error(fetch_it, remote, source.as_posix(), staging.as_posix()) is None
+
+    async def run(argv):
+        return await asyncio.wait_for(real_exec(cloud.with_config(argv, tmp_path), lambda line: None), 60)
+
+    async def backup_and_fetch():
+        cloud.write_config(t, await cloud.obscure(real_exec, test_cloud_secret.PASSWORD), tmp_path)
+        assert await run(cloud.copy_argv(t, it, False)) == 0
+        (source / "f").write_text("damaged")
+        return await run(fetch_it)
+
+    assert asyncio.run(backup_and_fetch()) == 0
+    assert (staging / "f").read_text() == "good"

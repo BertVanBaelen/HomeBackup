@@ -137,8 +137,9 @@ def copy_argv(t: Target, item: Item, dry_run: bool) -> list[str]:
 
 
 def fetch_argv(remote: str, staging: str, source: str, dry_run: bool) -> list[str]:
-    """The first half of a restore: what differs from `source` (the real, resolved folder) goes to `staging`."""
-    return _copy(remote, staging, f"--compare-dest={source}", "--no-update-dir-modtime", dry_run=dry_run)
+    """The first half of a restore: what differs from `source` (the real, resolved folder) goes to `staging`.
+    The slash after it keeps a folder name that ends in a blank whole: rclone strips blanks from the end of the value."""
+    return _copy(remote, staging, f"--compare-dest={source}/", "--no-update-dir-modtime", dry_run=dry_run)
 
 
 def probe_argv(command: str, remote: str) -> list[str]:

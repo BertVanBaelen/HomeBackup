@@ -223,7 +223,7 @@ RCLONE_COPY = {RCLONE_CONFIG, "--use-json-log", "--stats=1s", "--stats-log-level
                "--low-level-retries=3"}
 RCLONE_BACKUP = RCLONE_COPY | {"--local-no-check-updated", "--cutoff-mode=soft"}  # and one RCLONE_BUDGET
 RCLONE_BUDGET = re.compile(r"--max-duration=([1-9][0-9]?|1[0-5][0-9]|16[0-8])h")  # 1 to 168 hours
-RCLONE_FETCH = RCLONE_COPY | {"--no-update-dir-modtime"}  # and --compare-dest=<source>
+RCLONE_FETCH = RCLONE_COPY | {"--no-update-dir-modtime"}  # and --compare-dest=<source>/
 RCLONE_PROBE = {RCLONE_CONFIG, "--use-json-log", "--contimeout=10s", "--retries=1", "--low-level-retries=1"}
 RCLONE_OPTIONS = RCLONE_BACKUP | RCLONE_FETCH | RCLONE_PROBE | {"--dry-run"}
 
@@ -242,7 +242,8 @@ def rclone_error(argv: list[str], remote: str, source: str | None = None, stagin
     With neither: Test target lists `remote`, or writes or deletes the probe file that `remote` names."""
     if argv[:1] != ["rclone"]:
         return Message(code="program_not_allowed", params={"program": argv[0] if argv else ""})
-    compare = None if source is None else f"--compare-dest={source}"
+    # the slash: rclone strips blanks from the end of the value, so "/share/docs " would become its neighbour "/share/docs"
+    compare = None if source is None else f"--compare-dest={source}/"
     options: list[str] = []
     operands: list[str] = []
     for tok in argv[1:]:
@@ -272,7 +273,8 @@ def rclone_error(argv: list[str], remote: str, source: str | None = None, stagin
         needed, paths = RCLONE_FETCH | {compare}, [remote, staging]
     if len(options) != len(needed) or set(options) != needed:
         return shape("options")
-    if not _remote_ok(remote, 1 if command == "lsf" else 2):  # a copy never uses the whole bucket or base folder
+    if not _remote_ok(remote, 1 if command == "lsf" else 2):
+        # never a whole bucket; a base folder of several segments is not recognised here: plans.item_error wants a prefix
         return shape("remote")
     if command in ("touch", "deletefile") and not remote.endswith(f"/{RCLONE_PROBE_FILE}"):
         return shape("remote")

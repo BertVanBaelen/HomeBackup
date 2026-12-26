@@ -17,7 +17,7 @@
 - **The policy accepts only what the core emits** (exact tokens). Exact argv, with `SRC` the item's normalised source and `REMOTE_PATH` = `hb:<bucket or base folder>/<prefix>`:
   - `LOG` = `--use-json-log --stats=1s --stats-log-level=NOTICE --contimeout=10s --low-level-retries=3`
   - backup: `rclone copy SRC REMOTE_PATH --config={rclone_config} LOG --local-no-check-updated --max-duration=<n>h --cutoff-mode=soft` and, in a dry run, `--dry-run`
-  - fetch: `rclone copy REMOTE_PATH STAGING --config={rclone_config} LOG --compare-dest=SRC --no-update-dir-modtime` and, in a dry run, `--dry-run` (`SRC` is here the real, resolved source folder)
+  - fetch: `rclone copy REMOTE_PATH STAGING --config={rclone_config} LOG --compare-dest=SRC/ --no-update-dir-modtime` and, in a dry run, `--dry-run` (`SRC` is here the real, resolved source folder)
   - probe: `rclone lsf hb:<root>`, `rclone touch hb:<root>/.homebackup-probe`, `rclone deletefile hb:<root>/.homebackup-probe`, each with `--config={rclone_config} --use-json-log --contimeout=10s --retries=1 --low-level-retries=1`
   - secret: `rclone obscure -`, secret on stdin; core only, never in a plan, never logged.
 - **Generated config**, section `[hb]`, one `key = value` per line:
