@@ -29,5 +29,7 @@ rclone 1.75.2 from Alpine 3.24.4 (amd64), podman, no network. S3 stand-in: `rclo
 - **`rclone copy` into a folder that contains a symlink to another folder writes through the link**: it overwrote a file outside the destination, and `--backup-dir` did not keep the old one. A link to a *file* is replaced, not followed. So rclone must never write into an item's source.
 - `rclone copy r:<prefix> <empty staging folder> --compare-dest=<source>` fetches only what differs by size and time, writes only into staging and leaves the source untouched (files under a link in the source are fetched into staging, not written through it).
 - rclone ignores object names with `..`, `.` or a leading `/` components ("Entry doesn't belong in directory"); nothing was written outside the destination. Backslashes and RTL characters stay ordinary names.
+- The `--compare-dest` fetch from **SFTP** exits 1 when a folder has nothing to fetch ("failed to set directory modtime: chtimes … no such file or directory"), although the files arrive. With `--no-update-dir-modtime` it exits 0. S3 does not show this.
+- **Without `known_hosts_file` rclone connects over SFTP without checking the host key** (only a notice). The generated configuration must always set it.
 - rclone refuses a `--backup-dir` that overlaps the destination.
 - Restored files get mode 0644 and root ownership: object storage keeps no permissions.
