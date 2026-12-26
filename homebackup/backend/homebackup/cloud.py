@@ -1,5 +1,5 @@
-"""What is specific to a cloud target (Cloudflare R2, Hetzner Storage Box): validation, derived addresses and the
-generated rclone config.
+"""What is specific to a cloud target (Cloudflare R2, Hetzner Storage Box): validation, derived addresses, the
+generated rclone config and the rclone commands.
 
 The endpoint is derived, never typed, so a target cannot point a root process at a LAN host or the Supervisor.
 Always `re.fullmatch`: `$` would let a trailing newline through, into the generated config.
@@ -11,10 +11,10 @@ import re
 from pathlib import Path
 
 from .models import Item, Message, Target
+from .policy import RCLONE_CONFIG, RCLONE_REMOTE, TEXT
 from .system import Exec, _create_exclusive
 
 SFTP_PORT = 23
-TEXT = r"[^\x00-\x1f\x7f-\x9f\ud800-\udfff]+"  # any text without control characters or half characters (not UTF-8)
 BOX_USER = r"u[0-9]+(-sub[0-9]+)?"
 FIELDS = {  # provider -> (field, pattern, code)
     "cloudflare": (("account_id", r"[0-9a-f]{32}", "cloud_account"),
@@ -72,7 +72,8 @@ def prefix(item: Item) -> str:
 
 
 def remote_path(t: Target, rel: str = "") -> str:
-    return f"hb:{_base(t)}/{rel}" if rel else f"hb:{_base(t)}"
+    root = f"{RCLONE_REMOTE}:{_base(t)}"
+    return f"{root}/{rel}" if rel else root
 
 
 def s3_url(t: Target) -> str:
@@ -94,7 +95,7 @@ def config_text(t: Target, secret: str, known_hosts: str) -> str:
     for key, value in rows.items():
         if not re.fullmatch(TEXT, value):  # a line break would add options, and some of those run programs
             raise ValueError(f"rclone config: {key} must be one line of text")
-    return "[hb]\n" + "".join(f"{key} = {value}\n" for key, value in rows.items())
+    return f"[{RCLONE_REMOTE}]\n" + "".join(f"{key} = {value}\n" for key, value in rows.items())
 
 
 def write_config(t: Target, secret: str, folder: Path) -> None:
@@ -108,7 +109,7 @@ def write_config(t: Target, secret: str, folder: Path) -> None:
 
 
 def with_config(argv: list[str], folder: Path) -> list[str]:
-    return [f"--config={folder.as_posix()}/rclone.conf" if a == "--config={rclone_config}" else a for a in argv]
+    return [f"--config={folder.as_posix()}/rclone.conf" if a == RCLONE_CONFIG else a for a in argv]
 
 
 async def obscure(exec: Exec, secret: str) -> str | None:
@@ -121,3 +122,26 @@ async def obscure(exec: Exec, secret: str) -> str | None:
 def budget(t: Target) -> int:
     """Hours one run may take."""
     return t.budget_hours or 6
+
+
+def _copy(source: str, dest: str, *options: str, dry_run: bool) -> list[str]:
+    # --contimeout and --low-level-retries: a provider that swallows packets must not hold the queue for very long
+    return ["rclone", "copy", source, dest, RCLONE_CONFIG, "--use-json-log", "--stats=1s", "--stats-log-level=NOTICE",
+            "--contimeout=10s", "--low-level-retries=3", *options, *(["--dry-run"] if dry_run else [])]
+
+
+def copy_argv(t: Target, item: Item, dry_run: bool) -> list[str]:
+    """The backup: new and changed files, nothing is deleted. A file that changes meanwhile does not fail the run."""
+    return _copy(posixpath.normpath(item.source), remote_path(t, prefix(item)), "--local-no-check-updated",
+                 f"--max-duration={budget(t)}h", "--cutoff-mode=soft", dry_run=dry_run)
+
+
+def fetch_argv(remote: str, staging: str, source: str, dry_run: bool) -> list[str]:
+    """The first half of a restore: what differs from `source` (the real, resolved folder) goes to `staging`."""
+    return _copy(remote, staging, f"--compare-dest={source}", "--no-update-dir-modtime", dry_run=dry_run)
+
+
+def probe_argv(command: str, remote: str) -> list[str]:
+    """Test target: `lsf` of the root, or `touch` or `deletefile` of the probe file, whose full path is `remote`."""
+    return ["rclone", command, remote, RCLONE_CONFIG, "--use-json-log", "--contimeout=10s", "--retries=1",
+            "--low-level-retries=1"]

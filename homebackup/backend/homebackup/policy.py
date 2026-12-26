@@ -2,7 +2,8 @@
 
 Guard rails against honest mistakes (including an AI's): rsync options are default-deny, rsync sources stay inside the
 item's source, the source stays inside the folders HA maps, and types may only run rsync and find.
-A restore writes the other way round, so it has its own, narrower rules (restore_error, restore_tar_error).
+A restore writes the other way round, so it has its own, narrower rules (restore_error, restore_tar_error),
+and so has rclone, which sends data to the Internet (rclone_error).
 """
 
 import os
@@ -212,3 +213,74 @@ def restore_tar_error(argv: list[str], archive: str, staging: str) -> Message | 
     allowed = ([*read, "-t", "-v", "--numeric-owner", "-f", archive],
                [*read, "-x", "--numeric-owner", "-f", archive, "-C", staging])
     return None if argv in allowed else Message(code="restore_shape", params={"reason": "tar"})
+
+
+TEXT = r"[^\x00-\x1f\x7f-\x9f\ud800-\udfff]+"  # any text without control characters or half characters (not UTF-8)
+RCLONE_REMOTE = "hb"  # the one section of the generated config
+RCLONE_CONFIG = "--config={rclone_config}"  # the runner fills in the path (cloud.with_config)
+RCLONE_PROBE_FILE = ".homebackup-probe"
+RCLONE_COPY = {RCLONE_CONFIG, "--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s",
+               "--low-level-retries=3"}
+RCLONE_BACKUP = RCLONE_COPY | {"--local-no-check-updated", "--cutoff-mode=soft"}  # and one RCLONE_BUDGET
+RCLONE_BUDGET = re.compile(r"--max-duration=([1-9][0-9]?|1[0-5][0-9]|16[0-8])h")  # 1 to 168 hours
+RCLONE_FETCH = RCLONE_COPY | {"--no-update-dir-modtime"}  # and --compare-dest=<source>
+RCLONE_PROBE = {RCLONE_CONFIG, "--use-json-log", "--contimeout=10s", "--retries=1", "--low-level-retries=1"}
+RCLONE_OPTIONS = RCLONE_BACKUP | RCLONE_FETCH | RCLONE_PROBE | {"--dry-run"}
+
+
+def _remote_ok(remote: str, depth: int) -> bool:
+    """`hb:` and at least `depth` plain segments: no other remote, connection string, local path or way up."""
+    name, _, path = remote.partition(":")
+    parts = path.split("/")
+    return name == RCLONE_REMOTE and len(parts) >= depth and all(
+        s not in (".", "..") and re.fullmatch(TEXT, s) for s in parts)
+
+
+def rclone_error(argv: list[str], remote: str, source: str | None = None, staging: str | None = None) -> Message | None:
+    """Exact tokens only, each exactly once (rclone reads options anywhere, also after the operands). With `source`:
+    copy it to `remote`. With `source` and `staging`: copy `remote` to `staging`, except what `source` already has.
+    With neither: Test target lists `remote`, or writes or deletes the probe file that `remote` names."""
+    if argv[:1] != ["rclone"]:
+        return Message(code="program_not_allowed", params={"program": argv[0] if argv else ""})
+    compare = None if source is None else f"--compare-dest={source}"
+    options: list[str] = []
+    operands: list[str] = []
+    for tok in argv[1:]:
+        if not tok.startswith("-"):
+            operands.append(tok)
+        elif tok in RCLONE_OPTIONS or tok == compare:
+            options.append(tok)
+        elif RCLONE_BUDGET.fullmatch(tok):
+            options.append("--max-duration")
+        else:
+            return Message(code="argv_not_allowed", params={"program": "rclone", "option": tok, "hint": ""})
+
+    def shape(reason: str) -> Message:
+        return Message(code="rclone_shape", params={"reason": reason})
+
+    command = argv[1] if len(argv) > 1 else ""
+    probe = source is None and staging is None
+    if command not in (("lsf", "touch", "deletefile") if probe else ("copy",)):
+        return shape("command")
+    if not probe and "--dry-run" in options:
+        options.remove("--dry-run")  # once: a second one is refused below
+    if probe:
+        needed, paths = RCLONE_PROBE, [remote]
+    elif staging is None:
+        needed, paths = RCLONE_BACKUP | {"--max-duration"}, [source, remote]
+    else:
+        needed, paths = RCLONE_FETCH | {compare}, [remote, staging]
+    if len(options) != len(needed) or set(options) != needed:
+        return shape("options")
+    if not _remote_ok(remote, 1 if command == "lsf" else 2):  # a copy never uses the whole bucket or base folder
+        return shape("remote")
+    if command in ("touch", "deletefile") and not remote.endswith(f"/{RCLONE_PROBE_FILE}"):
+        return shape("remote")
+    if not probe and not _path_ok(source):
+        return shape("path")
+    if staging is None:
+        if not probe and not source_ok(source):  # never /data or /config, whatever the caller says
+            return shape("path")
+    elif not _path_ok(staging) or source_ok(staging) or under(staging, source) or under(source, staging):
+        return shape("path")  # rclone follows a folder link in its destination: it never writes into a source
+    return None if operands == [command, *paths] else shape("operands")
