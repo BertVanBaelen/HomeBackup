@@ -82,10 +82,10 @@ export function PlanPreview() {
     navigate(run ? `/runs/${run.run_id}` : '/')
   }
   const blocked = !!plan.error
-  // the warnings come with the plan, the source with the item: a yes needs both to be current
-  const stale = [planQuery, itemQuery].some((q) => q.isFetching || q.isError)
-  const next = !view?.next_run || !status ? t('plan.not_scheduled')
-    : view.leaving?.state === 'needed' ? t('plan.waiting') // held: the schedule passes it by
+  // the warnings come with the plan, the source with the item: a yes needs both to be current (offline, a fetch is paused)
+  const stale = [planQuery, itemQuery].some((q) => q.fetchStatus !== 'idle' || q.isError)
+  const next = view?.enabled && view.leaving?.state === 'needed' ? t('plan.waiting') // held: the schedule passes it by
+    : !view?.next_run || !status ? t('plan.not_scheduled')
     : dayLabel(new Date(view.next_run), new Date(status.now), status.time_zone)
   const steps = plan.steps
   const commands = steps.filter((s) => s.argv.length > 0).length

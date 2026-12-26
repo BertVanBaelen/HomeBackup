@@ -246,7 +246,7 @@
     "leaving_changed": "The item changed after this warning was shown. Read the warning again, then accept.",
     "leaving_plaintext": "The data travels to {{host}} over the Internet without encryption. Add seal to the target's extra mount options to encrypt it.",
     "leaving_plaintext_nfs": "The data travels to {{host}} over the Internet without encryption. NFS cannot encrypt: use an SMB share with the mount option seal instead.",
-    "leaving_homeassistant": "This folder holds Home Assistant's secrets in plain text (secrets.yaml, .storage, certificates). Safer: copy Home Assistant's encrypted backups (/backup) instead, or exclude these files with --exclude= in the target's rsync flags.",
+    "leaving_homeassistant": "This folder holds Home Assistant's secrets in plain text (secrets.yaml, .storage, certificates). Safer: copy Home Assistant's encrypted backups (/backup) instead, or exclude these files with --exclude= in the target's rsync flags (not for an item with Compress on).",
     "leaving_homeassistant_cloud": "This folder holds Home Assistant's secrets in plain text (secrets.yaml, .storage, certificates). Safer: copy Home Assistant's encrypted backups (/backup) instead.",
     "leaving_backup": "Home Assistant backups are only encrypted when backup encryption is on. Check that it is.",
     "leaving_private": "These files may be private. Check what is in the folder before it leaves your network."
@@ -400,7 +400,7 @@
     "state_acknowledged": "You accepted this on {{date}}.",
     "accept": "Hold to accept",
     "accept_save": "Hold to save and accept",
-    "accepted": "Accepted",
+    "recording": "Recording…",
     "failed": "Could not record that you accept: {{error}}",
     "failed_saved": "Saved, but not accepted: {{error}}"
   }

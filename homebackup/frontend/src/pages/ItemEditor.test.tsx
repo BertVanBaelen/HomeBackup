@@ -374,4 +374,22 @@ describe('cloud target', () => {
     await screen.findByText('navigated away')
     expect(writes(calls).map((c) => c.call)).toEqual(['POST items', 'POST items/it9/acknowledge', 'PUT items/it9'])
   })
+
+  test('no second yes while the save is under way: it would create the new item twice', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls = mock()
+    const real = fetch
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const answer = real(url, init)
+      return init?.method === 'POST' && url.endsWith('/items') ? new Promise<Response>(() => {}) : answer
+    })
+    renderPage(<ItemEditor />, { path: '/items/new', url: '/items/new' })
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'new' } })
+    fireEvent.change(screen.getByLabelText('Source folder'), { target: { value: '/homeassistant' } })
+    fireEvent.change(screen.getByLabelText('Folder on the target'), { target: { value: 'ha' } })
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await hold('Hold to save and accept')
+    expect(within(screen.getByRole('region', { name: 'This data leaves your network' })).getByRole('button')).toBeDisabled()
+    expect(writes(calls).map((c) => c.call)).toEqual(['POST items'])
+  })
 })

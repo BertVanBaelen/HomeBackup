@@ -29,14 +29,14 @@ export function LeavingBanner({ leaving, onConfirm, confirmLabel, disabled }:
           {warnings.map((w) => <span key={w.message.code}>{msg(w.message)}</span>)}
           {/* the "not encrypted" marker of a share is for the server: the warning above already says so */}
           <span className="font-mono text-[12.5px] [overflow-wrap:anywhere] text-soft">
-            {t('leaving.to', { where: leaving.where.replace(/ \(not encrypted\)$/, '') })}
+            {t('leaving.to', { where: leaving.where.replace(/^not encrypted: /, '') })}
           </span>
           {state !== 'note' && <span className="font-semibold">{t(`leaving.state_${state}`, { date })}</span>}
         </div>
       </div>
       {open && onConfirm && (
-        <HoldConfirm variant="orange" icon={ShieldCheck} label={confirmLabel ?? t('leaving.accept')} completeLabel={t('leaving.accepted')}
-          disabled={disabled} className="max-w-full self-start px-4" onConfirm={onConfirm} />
+        <HoldConfirm variant="orange" icon={ShieldCheck} label={confirmLabel ?? t('leaving.accept')} completeLabel={t('leaving.recording')}
+          disabled={disabled} className="h-auto max-w-full self-start px-4 py-1.5 [&_span]:whitespace-normal" onConfirm={onConfirm} />
       )}
     </section>
   )

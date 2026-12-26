@@ -282,6 +282,15 @@ export default function HoldButton({
     });
   };
 
+  // HomeBackup: a hold does not go on under a button that was switched off meanwhile.
+  const off = disabled || props["aria-disabled"];
+  useEffect(() => {
+    if (off) {
+      endHold();
+    }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when `off` changes; endHold is new on every render
+  }, [off]);
+
   const handlePointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     onPointerDown?.(e);
     if (e.button !== 0) {

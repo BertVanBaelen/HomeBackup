@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import i18n from '@/i18n'
 import { api, mockApi, renderPage, testClient } from '@/test/render'
@@ -130,8 +131,8 @@ describe('a compressed item', () => {
 describe('a cloud item', () => {
   const where = 'x.r2.cloudflarestorage.com/my-backups'
   const argv = ['rclone', 'copy', '/homeassistant', 'hb:my-backups/ha', '--config={rclone_config}', '--use-json-log', '--stats=1s',
-    '--stats-log-level=NOTICE', '--contimeout=10s', '--low-level-retries=3', '--local-no-check-updated', '--max-duration=6h',
-    '--cutoff-mode=soft']
+    '--stats-log-level=NOTICE', '--contimeout=10s', '--timeout=60s', '--low-level-retries=3', '--local-no-check-updated',
+    '--partial-suffix=.hb-partial', '--max-duration=6h', '--cutoff-mode=soft']
   const leaving = (state: string, at: string | null = null) => ({
     where, state, at, warnings: [{ level: 'error', message: { code: 'leaving_homeassistant', params: { cloud: 1 } } }],
   })
@@ -151,6 +152,7 @@ describe('a cloud item', () => {
     expect(rows.map((r) => r.querySelector('code')!.textContent)).toEqual(['--config', ...argv.slice(5)])
     for (const r of rows) expect(r.querySelector('span')?.textContent).toBeTruthy()
     expect(within(flags).getByText('Stop after the time budget of 6 h; the next run continues.')).toBeInTheDocument()
+    expect(within(flags).getByText('Give up on a request after 60 seconds without any data.')).toBeInTheDocument()
     expect(screen.queryByText(/--delete/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Upload the source/ })).toHaveAttribute('aria-expanded', 'true') // on a phone too
     expect(screen.getByText('This backup does not write to the source.')).toBeInTheDocument()
@@ -170,6 +172,7 @@ describe('a cloud item', () => {
     const button = within(banner).getByRole('button', { name: 'Hold to accept' })
     fireEvent.pointerDown(button, { button: 0 })
     await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(button).toHaveTextContent('Recording…') // nothing is recorded yet
     fireEvent.pointerUp(button)
     await act(() => vi.advanceTimersByTimeAsync(50))
     expect(calls).toEqual([{ call: 'POST items/it5/acknowledge', body: { source: '/homeassistant', where } }])
@@ -199,6 +202,16 @@ describe('a cloud item', () => {
       await waitFor(() => expect(button).toBeEnabled())
     })
 
+  test('no yes while fetching again waits for the connection', async () => {
+    onlineManager.setOnline(false)
+    try {
+      revisit('items/it5/plan')
+      expect(await screen.findByRole('button', { name: 'Hold to accept' })).toBeDisabled()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   test('no yes when fetching again failed', async () => {
     const answer = revisit('items/it5/plan')
     const button = await screen.findByRole('button', { name: 'Hold to accept' })
@@ -209,7 +222,8 @@ describe('a cloud item', () => {
 
   test.each([['needed', 'waiting for your acceptance'], ['pending', 'Tomorrow, 01:30']])(
     'the next run of a %s item', async (state, when) => {
-      mockApi({ items: (api.items as { id: string }[]).map((i) => (i.id === 'it5' ? { ...i, leaving: leaving(state) } : i)) })
+      mockApi({ items: (api.items as { id: string }[]).map((i) => (i.id === 'it5'
+        ? { ...i, leaving: leaving(state), ...(state === 'needed' && { next_run: null }) } : i)) })
       open('/items/it5/plan')
       expect(await screen.findByText(`Generic rsync · next run ${when}`)).toBeInTheDocument()
     })
@@ -224,7 +238,7 @@ describe('a cloud item', () => {
 
   test('a share names the rsync flags as a remedy and hides the English marker of the destination', async () => {
     mockApi({ 'items/it5/plan': { ...(api['items/it5/plan'] as object), leaving: {
-      where: 'smb://u1.your-storagebox.de/backup (not encrypted)', state: 'needed', at: null,
+      where: 'not encrypted: smb://u1.your-storagebox.de/backup', state: 'needed', at: null,
       warnings: [
         { level: 'error', message: { code: 'leaving_plaintext', params: { host: 'u1.your-storagebox.de' } } },
         { level: 'error', message: { code: 'leaving_homeassistant', params: { cloud: 0 } } },
@@ -234,6 +248,6 @@ describe('a cloud item', () => {
     const banner = await screen.findByRole('region', { name: 'This data leaves your network' })
     expect(within(banner).getByText('Goes to smb://u1.your-storagebox.de/backup')).toBeInTheDocument()
     expect(within(banner).getByText(/without encryption\. Add seal/)).toBeInTheDocument()
-    expect(within(banner).getByText(/--exclude=/)).toBeInTheDocument()
+    expect(within(banner).getByText(/--exclude= in the target's rsync flags \(not for an item with Compress on\)/)).toBeInTheDocument()
   })
 })

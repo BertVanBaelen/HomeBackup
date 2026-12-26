@@ -146,7 +146,8 @@ function Editor({ initial, types, targets, settings, scripts }: {
       )}
 
       {check?.leaving && (
-        <LeavingBanner leaving={check.leaving} confirmLabel={t('leaving.accept_save')} disabled={stale}
+        <LeavingBanner leaving={check.leaving} confirmLabel={t('leaving.accept_save')}
+          disabled={stale || save.isPending || accept.isPending}
           onConfirm={() => saveAndAccept(check.leaving!.where)} />
       )}
 

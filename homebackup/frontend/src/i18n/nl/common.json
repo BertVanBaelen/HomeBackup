@@ -243,7 +243,7 @@
     "leaving_changed": "Het item is gewijzigd nadat deze waarschuwing getoond werd. Lees de waarschuwing opnieuw en aanvaard dan.",
     "leaving_plaintext": "De gegevens gaan onversleuteld over het internet naar {{host}}. Voeg seal toe aan de extra mountopties van het doel om ze te versleutelen.",
     "leaving_plaintext_nfs": "De gegevens gaan onversleuteld over het internet naar {{host}}. NFS kan niet versleutelen: gebruik in plaats daarvan een SMB-share met de mountoptie seal.",
-    "leaving_homeassistant": "Deze map bevat de geheimen van Home Assistant in leesbare tekst (secrets.yaml, .storage, certificaten). Veiliger: kopieer in plaats daarvan de versleutelde back-ups van Home Assistant (/backup), of sluit deze bestanden uit met --exclude= in de rsync-opties van het doel.",
+    "leaving_homeassistant": "Deze map bevat de geheimen van Home Assistant in leesbare tekst (secrets.yaml, .storage, certificaten). Veiliger: kopieer in plaats daarvan de versleutelde back-ups van Home Assistant (/backup), of sluit deze bestanden uit met --exclude= in de rsync-opties van het doel (niet voor een item waarbij Comprimeren aan staat).",
     "leaving_homeassistant_cloud": "Deze map bevat de geheimen van Home Assistant in leesbare tekst (secrets.yaml, .storage, certificaten). Veiliger: kopieer in plaats daarvan de versleutelde back-ups van Home Assistant (/backup).",
     "leaving_backup": "Back-ups van Home Assistant zijn alleen versleuteld als back-upversleuteling aan staat. Kijk dat na.",
     "leaving_private": "Deze bestanden kunnen privé zijn. Kijk na wat in de map staat voor het je netwerk verlaat."
@@ -396,8 +396,8 @@
     "state_pending": "Bevestig dit. Dit item bestond al voor HomeBackup dit vroeg, dus het blijft volgens zijn planning draaien.",
     "state_acknowledged": "Je hebt dit aanvaard op {{date}}.",
     "accept": "Ingedrukt houden om te aanvaarden",
-    "accept_save": "Houd vast: opslaan en aanvaarden",
-    "accepted": "Aanvaard",
+    "accept_save": "Houd ingedrukt: opslaan en aanvaarden",
+    "recording": "Wordt vastgelegd…",
     "failed": "Je aanvaarding kon niet vastgelegd worden: {{error}}",
     "failed_saved": "Opgeslagen, maar niet aanvaard: {{error}}"
   }

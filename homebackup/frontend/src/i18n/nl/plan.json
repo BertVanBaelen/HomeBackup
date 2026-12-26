@@ -70,8 +70,10 @@
       "--stats": "Meldt elke {{n}} s de voortgang, voor de voortgangsbalk.",
       "--stats-log-level": "Zet de voortgangscijfers in de uitvoer van het logboek.",
       "--contimeout": "Geeft het verbinden na {{n}} seconden op.",
+      "--timeout": "Geeft een verzoek op na {{n}} seconden zonder gegevens.",
       "--low-level-retries": "Probeert een mislukt verzoek tot {{n}} keer.",
       "--local-no-check-updated": "Een bestand dat tijdens het uploaden verandert, laat de run niet mislukken.",
+      "--partial-suffix": "Markeert een bestand dat nog geüpload wordt, zodat een herstel een onafgewerkt bestand overslaat.",
       "--max-duration": "Stopt na het tijdsbudget van {{n}} u; de volgende run gaat verder.",
       "--cutoff-mode": "Als het budget op is, worden de bestanden die al bezig zijn nog afgewerkt.",
       "--dry-run": "Toont alleen wat er zou veranderen. Er wordt niets gekopieerd."

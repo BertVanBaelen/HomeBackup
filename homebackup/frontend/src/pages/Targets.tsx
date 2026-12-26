@@ -175,11 +175,13 @@ function Editor({ open, target: initial }: { open: boolean; target?: TargetView 
     'aria-invalid': !!errs[name] || bad === name || undefined,
     'aria-describedby': [`tg-${name}-hint`, errs[name] && `tg-${name}-err`, bad === name && 'tg-error'].filter(Boolean).join(' '),
   })
-  const set = (patch: Partial<TargetIn>) => setF((cur) => {
-    const next = { ...cur, ...patch }
-    const p = PRESET[presetKey(next)]
-    return p && presetKey(next) !== presetKey(cur) ? { ...next, rsync_flags: p } : next
-  })
+  // the drive or share the rsync flags belong to: a look at Cloud, which has none, does not reset them
+  const [flagsOf, setFlagsOf] = useState(() => presetKey(f))
+  const set = (patch: Partial<TargetIn>) => {
+    const key = presetKey({ ...f, ...patch })
+    if (key) setFlagsOf(key)
+    setF((cur) => ({ ...cur, ...patch, ...(key !== flagsOf && PRESET[key] ? { rsync_flags: PRESET[key] } : {}) }))
+  }
   // another kind or provider: what was typed or saved for the previous one does not go along, the secret least of all
   const switchTo = (patch: Partial<TargetIn>) => {
     test.reset()

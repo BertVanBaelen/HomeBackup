@@ -213,7 +213,7 @@ describe('cloud and data leaving', () => {
 
   test('a held item shows that it waits instead of a next run time; a pending one keeps its time', async () => {
     mockApi({ status: quiet, items: ['needed', 'pending'].map((state, n) =>
-      ({ ...base, id: `x${n}`, name: `item ${n}`, leaving: leaving(state) })) })
+      ({ ...base, id: `x${n}`, name: `item ${n}`, leaving: leaving(state), ...(state === 'needed' && { next_run: null }) })) })
     renderPage(<Dashboard />)
     const row = async (name: string) => within((await screen.findAllByRole('link', { name }))[0].closest('li')!)
     const held = await row('item 0')
@@ -230,6 +230,23 @@ describe('cloud and data leaving', () => {
     renderPage(<Dashboard />)
     expect(await screen.findAllByRole('link', { name: 'Geplande runs wachten tot je aanvaardt dat deze gegevens je netwerk verlaten' }))
       .toHaveLength(2)
+  })
+
+  test('a disabled item reads disabled, also when nobody accepted yet', async () => {
+    mockApi({ status: quiet, items: [{ ...base, enabled: false, next_run: null, leaving: leaving('needed') }] })
+    renderPage(<Dashboard />)
+    expect((await screen.findAllByRole('link', { name: base.name })).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Waiting for your acceptance')).not.toBeInTheDocument()
+  })
+
+  test('a cloud item that is still preparing shows no 0 B / 0 B', async () => {
+    const cloud = { ...(api.targets as object[])[2], id: 'tg8', name: 'r2', kind: 'cloud', provider: 'cloudflare' }
+    const running = { run_id: base.last_run!.id, percent: 0, bytes_done: 0, bytes_total: 0, speed: 0, eta_s: 0 }
+    mockApi({ status: { ...quiet, running: [running] }, targets: [cloud],
+      items: [{ ...base, target_id: 'tg8', last_run: { ...base.last_run!, status: 'running' } }] })
+    renderPage(<Dashboard />)
+    expect(await screen.findByText('Preparing the upload…')).toBeInTheDocument()
+    expect(screen.queryByText(/0 B/)).not.toBeInTheDocument()
   })
 
   test('a cloud item shows no size of the target and never 0 B', async () => {

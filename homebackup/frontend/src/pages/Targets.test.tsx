@@ -220,6 +220,17 @@ describe('cloud targets', () => {
     expect(calls[1].body).not.toHaveProperty('password')
   })
 
+  test('looking at Cloud and back keeps the rsync flags of the drive; a share gets its own', async () => {
+    mockApi({ targets: [{ ...(api.targets as object[])[0], filesystem: 'exfat', rsync_flags: '-rt --bwlimit=1000' }] })
+    const s = await sheetAt('/targets/tg1', 'Edit target usb-stick')
+    await tab(s, 'Cloud')
+    await tab(s, 'Drive or disk')
+    expect(s.getByLabelText(/rsync flags/)).toHaveValue('-rt --bwlimit=1000')
+    await tab(s, 'Cloud')
+    await tab(s, 'Network share')
+    expect(s.getByLabelText(/rsync flags/)).toHaveValue('-rt --no-perms --no-owner --no-group')
+  })
+
   test('a saved secret is only offered to be kept for the provider it belongs to', async () => {
     mockApi({ targets: [box] })
     const s = await sheetAt('/targets/tg9', 'Edit target box')

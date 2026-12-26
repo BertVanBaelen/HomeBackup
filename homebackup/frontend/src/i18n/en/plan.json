@@ -70,8 +70,10 @@
       "--stats": "Report progress every {{n}} s, which feeds the progress bar.",
       "--stats-log-level": "Put the progress figures in the log output.",
       "--contimeout": "Give up connecting after {{n}} seconds.",
+      "--timeout": "Give up on a request after {{n}} seconds without any data.",
       "--low-level-retries": "Try a failed request up to {{n}} times.",
       "--local-no-check-updated": "A file that changes while it is uploaded does not fail the run.",
+      "--partial-suffix": "Mark a file that is still being uploaded, so that a restore leaves an unfinished one out.",
       "--max-duration": "Stop after the time budget of {{n}} h; the next run continues.",
       "--cutoff-mode": "When the budget ends, finish the files already being uploaded.",
       "--dry-run": "Only show what would change. Nothing is copied."

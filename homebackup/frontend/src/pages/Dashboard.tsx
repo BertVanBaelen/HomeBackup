@@ -207,13 +207,13 @@ function ItemRow({ it, route, status, cloud }: { it: ItemView; route: string; st
     ? t('dashboard.started', { time: clock(started, tz) }).toLowerCase()
     : dayLabel(started, now, tz, { time: +now - +started < 2 * 86_400_000 }))
   const detail = !last ? ''
-    : progress ? `${bytes(progress.bytes_done)} / ${bytes(progress.bytes_total)}`
+    : progress ? cloud && !progress.bytes_total ? '' : `${bytes(progress.bytes_done)} / ${bytes(progress.bytes_total)}`
     : last.message ? msg(last.message, true)
     : last.ended && last.bytes != null
       // a cloud run's bytes are what it sent: nothing sent is not a size to show
       ? `${duration((+new Date(last.ended) - +new Date(last.started)) / 1000)}${cloud && !last.bytes ? '' : ` · ${bytes(last.bytes)}`}` : ''
-  const held = !!it.next_run && it.leaving?.state === 'needed' // the schedule passes it by
-  const next = !it.next_run ? t('dashboard.disabled') : held ? t('dashboard.waiting') : dayLabel(new Date(it.next_run), now, tz)
+  const held = it.enabled && it.leaving?.state === 'needed' // the schedule passes it by: it has no next run
+  const next = held ? t('dashboard.waiting') : !it.next_run ? t('dashboard.disabled') : dayLabel(new Date(it.next_run), now, tz)
   // what the newest good run left on the target (from the run, not read from the target now); nothing when unknown,
   // and nothing for a cloud target, where it is never measured
   const stored = cloud ? null : it.stored
