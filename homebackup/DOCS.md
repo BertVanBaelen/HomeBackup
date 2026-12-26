@@ -151,7 +151,7 @@ HomeBackup shows every item in Home Assistant as three sensors, for dashboards a
 |---|---|---|
 | `sensor.homebackup_it_1a2b3c4d_last_result` | `success`, `warning` or `failure` of the last real run; `unknown` if it never ran | `message`: the reason code, for example `cancelled` |
 | `sensor.homebackup_it_1a2b3c4d_last_success` | end time of the last good run (success or warning); `unknown` if there is none | |
-| `sensor.homebackup_it_1a2b3c4d_next_run` | time of the next scheduled run; `unknown` if the item is disabled or its schedule is invalid | |
+| `sensor.homebackup_it_1a2b3c4d_next_run` | time of the next scheduled run; `unknown` if the item is disabled, its schedule is invalid, or it waits for you to accept that its data leaves your network | |
 
 - **Names.** Each entity's name follows the item's name ("ha-config last result", "ha-config last good run", "ha-config next run"); renaming an item changes the names, never the entity ids. Every entity also has an `item_id` attribute.
 - **Ids.** The id part is the item's hidden id from `homebackup.yaml` (search for `homebackup` under Developer tools › States to see them all). An id with other characters than lowercase letters, digits and single underscores is made safe and gets a short code of its own, so two items never share an entity: the id `Photos (Mum)` gives `sensor.homebackup_photos_mum_h4a199828_last_result`, `sensor.homebackup_photos_mum_h4a199828_last_success` and `sensor.homebackup_photos_mum_h4a199828_next_run`.
@@ -262,6 +262,7 @@ In the bucket's settings, check that a **lifecycle rule** removes incomplete mul
 ### Time budget and long uploads
 
 - Each cloud target has a **time budget** per run, 6 hours unless you change it (1 to 168). When it is used up, the files being uploaded are finished and the run ends as a **Warning**. The next run skips what is already there and goes on. A file that was only partly uploaded starts again.
+- On a Storage Box an interrupted upload can leave a file whose name ends in `.hb-partial`. A restore skips those, and nothing removes them: you may delete them by hand when no run is busy. Do not give files of your own that ending: they are uploaded, but not restored.
 - Runs go one at a time, so a long upload makes the others wait. A run with failing files can take up to about 3 times the budget.
 - A Warning counts as a good run, so *Restore* is offered even when the **first upload is not complete yet**.
 - Run details and History show the bytes that were **sent**, retries included.
@@ -275,7 +276,7 @@ If a name is a file on one side and a folder on the other (also an old file that
 ### Limits
 
 - No size on the target and no free space is shown.
-- The Targets page shows *OK* without connecting: *Test target* is the real check. A provider that does not answer fails the run, but that can take several minutes or longer (not measured), and other runs wait meanwhile.
+- The Targets page shows *OK* without connecting: *Test target* is the real check. A provider that accepts the connection and then says nothing fails the run, and other runs wait meanwhile: about 3 minutes for a Storage Box; for R2 about 12 minutes for a backup and 30 minutes **per item** for a restore (measured against a silent stand-in, not the real services).
 - Two targets on one Storage Box, one with the main account and one with a sub-account, are not recognised as the same place by the overlap checks.
 - Not tried on aarch64: CI builds the add-on image for amd64 only.
 
@@ -297,7 +298,7 @@ For an item that goes to the Internet, the item editor and the plan preview show
 - **Items you already had before 0.9.0 keep running**; the Dashboard asks you to confirm.
 - In a `homebackup.yaml` that you write by hand without a `version:` line, every item counts as new: those that need your yes wait for it.
 - HomeBackup **asks again** when the item gets another target or source folder, when the target points somewhere else (account, jurisdiction, bucket, host, base folder, share or protocol), or when you remove `seal`.
-- Known limit: in a config file from before 0.9.0 that 0.9.0 has not saved yet, an item that you point at an Internet share by hand counts as one you already had: it keeps running without your yes. This never happens with a cloud target.
+- Known limit: in a config file from before 0.9.0 that 0.9.0 has not saved yet, an item or share that you add or change by hand, so that data goes to an Internet share, counts as one you already had: it keeps running without your yes. This never happens with a cloud target.
 - The log of every backup run to the Internet says that the source leaves your network, and where to.
 
 ## Upgrades, downgrades and backups

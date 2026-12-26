@@ -15,9 +15,9 @@
 - **Scope:** built-in `rsync` items only; copy only; `delete` and `compress` are refused on a cloud target. Default budget 6 hours. No size-on-target or compression figure for cloud items: `run.stored_bytes` stays `None` and the Dashboard shows nothing, never `0 B`.
 - **rclone never writes into a source.** Its only local destination is a staging folder that the add-on owns.
 - **The policy accepts only what the core emits** (exact tokens). Exact argv, with `SRC` the item's normalised source and `REMOTE_PATH` = `hb:<bucket or base folder>/<prefix>`:
-  - `LOG` = `--use-json-log --stats=1s --stats-log-level=NOTICE --contimeout=10s --low-level-retries=3`
-  - backup: `rclone copy SRC REMOTE_PATH --config={rclone_config} LOG --local-no-check-updated --max-duration=<n>h --cutoff-mode=soft` and, in a dry run, `--dry-run`
-  - fetch: `rclone copy REMOTE_PATH STAGING --config={rclone_config} LOG --compare-dest=SRC/ --no-update-dir-modtime` and, in a dry run, `--dry-run` (`SRC` is here the real, resolved source folder)
+  - `LOG` = `--use-json-log --stats=1s --stats-log-level=NOTICE --contimeout=10s --timeout=60s --low-level-retries=3`
+  - backup: `rclone copy SRC REMOTE_PATH --config={rclone_config} LOG --local-no-check-updated --partial-suffix=.hb-partial --max-duration=<n>h --cutoff-mode=soft` and, in a dry run, `--dry-run`
+  - fetch: `rclone copy REMOTE_PATH STAGING --config={rclone_config} LOG --compare-dest=SRC/ --no-update-dir-modtime --exclude=*.hb-partial` and, in a dry run, `--dry-run` (`SRC` is here the real, resolved source folder)
   - probe: `rclone lsf hb:<root>`, `rclone touch hb:<root>/.homebackup-probe`, `rclone deletefile hb:<root>/.homebackup-probe`, each with `--config={rclone_config} --use-json-log --contimeout=10s --retries=1 --low-level-retries=1`
   - secret: `rclone obscure -`, secret on stdin; core only, never in a plan, never logged.
 - **Generated config**, section `[hb]`, one `key = value` per line:
@@ -235,7 +235,7 @@
 
 **Interfaces:**
 - Produces in `models.py`: `Ack(BaseModel)`: `target_id: str`, `source: str`, `where: str`, `at: datetime | None = None` (None = pending: the item is older than the warnings); `Item.ack: Ack | None = None`; `Leaving(BaseModel)`: `where: str`, `warnings: list[Check]`, `state: Literal["note", "acknowledged", "pending", "needed"]`, `at: datetime | None = None`. `ItemView`, `Plan` and `ItemCheck` get `leaving: Leaving | None = None`.
-- Produces in `leaving.py` (pure, no I/O): `target_class(t: Target) -> Literal["local", "lan", "internet"]`; `where(t: Target) -> str`: `"/".join(cloud.place(t))`, or `<protocol>://<host>/<share>` with ` (not encrypted)` appended when plaintext; `NEEDS_ACK = {"leaving_homeassistant", "leaving_plaintext", "leaving_plaintext_nfs"}`; `look(item: Item, t: Target) -> Leaving | None`: `None` when the class is not `internet`. A stored `ack` counts only when `(target_id, source, where)` all match now.
+- Produces in `leaving.py` (pure, no I/O): `target_class(t: Target) -> Literal["local", "lan", "internet"]`; `where(t: Target) -> str`: `"/".join(cloud.place(t))`, or `<protocol>://<host>/<share>` with `not encrypted: ` in front when plaintext; `NEEDS_ACK = {"leaving_homeassistant", "leaving_plaintext", "leaving_plaintext_nfs"}`; `look(item: Item, t: Target) -> Leaving | None`: `None` when the class is not `internet`. A stored `ack` counts only when `(target_id, source, where)` all match now.
 - Warnings, strongest first: `leaving_plaintext{host}` or `leaving_plaintext_nfs{host}` (level error), `leaving_homeassistant` (error; its params have `cloud: 1` or `0` so the text can name the remedy that exists), `leaving_backup` (ok), `leaving_private` (ok).
 - API: `POST /api/v1/items/{id}/acknowledge`, body `Acknowledge{source: str, where: str}`, returns `Item`; 409 `leaving_changed` when they are not the item's current ones; 404 for an unknown item. `Store.acknowledge(item_id, source, where) -> Item`.
 
