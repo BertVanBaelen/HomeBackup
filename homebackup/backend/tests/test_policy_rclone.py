@@ -215,17 +215,29 @@ def test_another_program_is_refused(argv):
     assert rclone_error(argv, REMOTE, SRC).code == "program_not_allowed"
 
 
-@pytest.mark.parametrize("to", [TARGETS[0], target(R2, id="tg9")])
-def test_a_type_never_runs_rclone(tmp_path: Path, to):
+@pytest.fixture
+def greedy(tmp_path: Path):
+    """A type of the user's own whose only step is an rclone copy."""
     folder = tmp_path / "mine"
     folder.mkdir()
     (folder / "type.json").write_text('{"id": "mine", "name": "Mine"}')
     (folder / "plan.py").write_text(f"def steps(item, ctx):\n    return [{{'title': 'x', 'argv': {BACKUP!r}}}]\n")
-    # under the built-in id, the only one that a cloud target takes: so it is the program that is refused
-    types = {"rsync": load_approved(tmp_path)["mine"]}
-    plan = build_plan(item(type="rsync"), to, types, Path("/mnt/hb"), "/data/secrets/x.cred")
+    return load_approved(tmp_path)["mine"]
+
+
+def test_a_type_never_runs_rclone(greedy):
+    plan = build_plan(item(type="mine"), TARGETS[0], {"mine": greedy}, Path("/mnt/hb"), "/data/secrets/x.cred")
     assert plan.steps == []
     assert plan.error == Message(code="program_not_allowed_for_type", params={"program": "rclone"})
+
+
+def test_a_type_has_no_say_on_a_cloud_target(greedy):
+    to = target(R2, id="tg9")
+    plan = build_plan(item(type="mine"), to, {"mine": greedy}, Path("/mnt/hb"), "/data/secrets/x.cred")
+    assert plan.steps == [] and plan.error == Message(code="cloud_type", params={"type": "mine"})
+    # even under the built-in id, its steps are not asked for: the copy is the core's own
+    plan = build_plan(item(type="rsync"), to, {"rsync": greedy}, Path("/mnt/hb"), "/data/secrets/x.cred")
+    assert [(s.origin, s.argv) for s in plan.steps] == [("core", cloud.copy_argv(to, item(), False))]
 
 
 blank_end = pytest.mark.parametrize("blank", [" ", "\t", "\u00a0"])

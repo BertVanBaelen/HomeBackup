@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .models import Item, Message, Target
 from .policy import RCLONE_CONFIG, RCLONE_REMOTE, TEXT
-from .system import Exec, _create_exclusive
+from .system import Exec, _create_exclusive, rclone_line
 
 SFTP_PORT = 23
 BOX_USER = r"u[0-9]+(-sub[0-9]+)?"
@@ -25,6 +25,19 @@ FIELDS = {  # provider -> (field, pattern, code)
                            ("host_key", r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+={0,2}",
                             "cloud_host_key")),
 }
+
+WARNING_EXITS = {6, 8, 10}  # rclone: some files not copied / a transfer limit / --max-duration reached
+ERRORS = [(re.compile(pattern), code) for pattern, code in (  # the first one that matches any line wins
+    # before "directory not found": it is the source that is gone, not the bucket
+    ("Local file system at", "cloud_source_missing"),
+    ("knownhosts:", "cloud_host_key_refused"),
+    # before the credentials: a clock error is a 403 too
+    ("RequestTimeTooSkewed|RequestExpired|certificate has expired or is not yet valid", "cloud_clock"),
+    ("unable to authenticate|InvalidAccessKeyId|SignatureDoesNotMatch|AccessDenied|StatusCode: 40[13]",
+     "cloud_credentials"),
+    ("NoSuchBucket|directory not found", "cloud_place_missing"),
+    ("dial |no such host|i/o timeout|connection refused|network is unreachable|request send failed", "host_unreachable"),
+)]
 
 
 def target_error(t: Target) -> Message | None:
@@ -117,6 +130,15 @@ async def obscure(exec: Exec, secret: str) -> str | None:
     lines: list[str] = []
     code = await exec(["rclone", "obscure", "-"], lines.append, stdin=secret.encode())
     return lines[-1] if code == 0 and lines and re.fullmatch(r"[A-Za-z0-9_-]{22,}", lines[-1]) else None
+
+
+def problem(t: Target, lines: list[str], code: int) -> Message:
+    """Why rclone failed, from what it printed. Statistics lines do not count: they hold the names of files."""
+    text = [line for line in lines if rclone_line(line)[0] is None]
+    found = next((c for pattern, c in ERRORS if any(map(pattern.search, text))), "rclone_failed")
+    params = {"cloud_place_missing": {"place": "/".join(place(t))}, "host_unreachable": {"host": address(t)},
+              "rclone_failed": {"exit_code": code}}
+    return Message(code=found, params=params.get(found, {}))
 
 
 def budget(t: Target) -> int:

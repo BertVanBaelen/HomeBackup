@@ -258,14 +258,21 @@ class FakeExec:
             on_line("Avail")
             on_line(str(self.free))
             return 0
-        if prog == "rsync":
+        if prog == "rsync" or argv[:2] == ["rclone", "copy"]:
             steps = 20
             for i in range(1, steps + 1):
                 if self.rsync_seconds:
                     await asyncio.sleep(self.rsync_seconds / steps)
                 done = self.rsync_bytes * i // steps
                 left = int(self.rsync_seconds * (steps - i) / steps)
+                if prog == "rclone":
+                    on_line(json.dumps({"level": "notice", "msg": "\nTransferred: ...", "stats": {
+                        "bytes": done, "totalBytes": self.rsync_bytes, "transfers": 1204 * i // steps, "listed": 1204,
+                        "speed": 38 * 1024**2, "eta": left}}))
+                    continue
                 on_line(f"{done:,} {100 * i // steps}%  38.00MB/s  0:{left // 60:02d}:{left % 60:02d}")
+            if prog == "rclone":
+                return 0
             on_line("Number of regular files transferred: 1,204")
             on_line(f"Total file size: {self.rsync_total:,} bytes")
             on_line(f"Total transferred file size: {self.rsync_bytes:,} bytes")

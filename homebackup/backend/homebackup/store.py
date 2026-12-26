@@ -312,10 +312,14 @@ class Store:
                           self.type_ctx())
         if plan.error is None:
             try:  # the source as it really is: a link in /share to /data passes build_plan's path check
-                self._resolve(item.source)
+                real = self._resolve(item.source)
             except BadPath:
                 return Plan(steps=[], programs=plan.programs,
                             error=Message(code="source_resolves_outside_roots", params={"source": item.source}))
+            if target.kind == "cloud" and os.path.exists(real) and not os.path.isdir(real):
+                # rclone would copy one file as <prefix>/<name>; a missing folder is left to the run
+                return Plan(steps=[], programs=plan.programs,
+                            error=Message(code="cloud_source_file", params={"source": item.source}))
         if plan.error is None and item.compress and self.archive_problem:
             return Plan(steps=[], programs=plan.programs, error=self.archive_problem)
         if notes and plan.error is None:
