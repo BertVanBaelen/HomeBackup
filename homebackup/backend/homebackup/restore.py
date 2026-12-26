@@ -170,8 +170,10 @@ def _item_steps(store, target: Target, item: Item, run_id: str,
     src, leftovers = folder, []
     if target.kind == "cloud":  # rclone would write through a folder link in the source: it writes to staging only
         remote, src = cloud.remote_path(target, cloud.prefix(item)), staging
-        argv = cloud.fetch_argv(remote, staging, dest, dry_run)
-        steps.append(("fetch", argv, rclone_error(argv, remote, dest, staging)))
+        # a restore first looks again at what to fetch: since its dry run the source may have lost everything
+        for look in (True,) if dry_run else (True, False):
+            argv = cloud.fetch_argv(remote, staging, dest, look)
+            steps.append(("fetch", argv, rclone_error(argv, remote, dest, staging)))
         if dry_run:
             return steps
     elif item.compress:
@@ -199,6 +201,8 @@ def restore_plan(store, target: Target, items: list[Item], run_id: str, dry_run:
             if error:
                 return Plan(steps=[], programs=list(ALLOWED), error=error)
             code, params = "restore_copy" if role == "copy" else role, {"item": item.name}
+            if role == "fetch" and "--dry-run" in argv:
+                code = "fetch_check"
             more = {"place": "/".join(cloud.place(target))} if role == "fetch" else {}
             steps.append(Step(n=0, origin="core", role=role, item_id=item.id, argv=argv,
                               title=Message(code=f"step_{code}", params=params),
@@ -279,15 +283,27 @@ def read_compare(raw: Path, dest: str, fetched: bool = False) -> Compare | None:
     return found if total == files else None
 
 
+def _local_name(shown_name: str) -> str:
+    """The name of the file that rclone makes of an object it shows as this."""
+    return SYMBOL.sub(lambda m: m[2] if m[1] else "\x7f" if m[2] == "\u2421" else chr(ord(m[2]) - 0x2400), shown_name)
+
+
+def clash(objects: list[tuple[str, int]], dest: str) -> str | None:
+    """A name that is a file in one place and a folder in another: twice on the target (S3 can hold `a` and `a/b`, and
+    a backup deletes nothing), or on the target and in `dest`. rclone stops at it, and only sometimes names it."""
+    names = [_local_name(name) for name, _ in objects]
+    parts = [name.split("/") for name in names]
+    folders = dict.fromkeys("/".join(p[:n]) for p in parts for n in range(1, len(p)))
+    return (next((name for name in names if name in folders or os.path.isdir(f"{dest}/{name}")), None)
+            or next((f for f in folders if os.path.exists(f"{dest}/{f}") and not os.path.isdir(f"{dest}/{f}")), None))
+
+
 def read_fetch(objects: list[tuple[str, int]], dest: str) -> Compare | None:
     """The same from the (name, size) of the objects that a dry run of the fetch would copy."""
-    def plain(m: re.Match) -> str:
-        return m[2] if m[1] else "\x7f" if m[2] == "\u2421" else chr(ord(m[2]) - 0x2400)
-
     def entries() -> Iterator[tuple[bytes, bytes, int, bytes]]:
         seen: set[bytes] = set()
         for shown_name, length in objects:
-            name = os.fsencode(SYMBOL.sub(plain, shown_name))
+            name = os.fsencode(_local_name(shown_name))
             parts = name.split(b"/")
             for n in range(1, len(parts)):
                 if (folder := b"/".join(parts[:n])) not in seen:

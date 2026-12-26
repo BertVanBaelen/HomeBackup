@@ -14,6 +14,7 @@ from .archive import ArchiveError
 from .models import Item, Message, Plan, Progress, RestoreItem, RunDetail, StepResult, Target
 from .plans import mountpoint
 from .restore import (
+    clash,
     destination,
     paths,
     read_compare,
@@ -124,14 +125,16 @@ def _tidy_undo(folder: Path) -> int | None:
     return None
 
 
-def _check_fetch(target: Target, item: Item, lines: list[str], code: int):
-    """Raises unless rclone read the item's folder in full."""
+def _check_fetch(target: Target, item: Item, lines: list[str], code: int, clashing: str | None):
+    """Raises unless rclone read the item's folder in full and it can be put in place. `clashing`: see restore.clash."""
     found = rclone_stats(lines)
     if code == 0 and not found:
         raise Refused(Message(code="restore_unreadable"))
     # exit 0 with nothing listed: over S3 a missing folder, and everywhere a file with the name of the folder
     if code == 3 or (code == 0 and not found["listed"]):
         raise Refused(Message(code="restore_folder_missing", params={"path": item.target_path}))
+    if clashing:
+        raise Refused(Message(code="restore_file_and_folder", params={"path": clashing}))
     if code != 0:
         problem = cloud.problem(target, lines, code)
         # "source missing" is about rclone's local side, which is the staging folder here
@@ -147,8 +150,8 @@ async def _item(runner: Runner, run: RunDetail, job: Job, steps: list[tuple[str,
     undo, staging = paths(s, run.id, item)
     dest = posixpath.normpath(posixpath.join(job.root, job.rel))
     warning = None
-    mp, clouded, dry_run = mountpoint(s.mount_root, target), target.kind == "cloud", run.trigger == "dry_run"
-    objects: list[tuple[str, int]] = []  # what a dry run of the fetch would copy
+    mp, clouded = mountpoint(s.mount_root, target), target.kind == "cloud"
+    objects: list[tuple[str, int]] = []  # what a dry run of the fetch would copy, again for each time rclone tried
 
     async def room(staged: bool, need: int, old_bytes: int, create: int):
         row.space = await off(spaces, s, dest, undo.as_posix(), staging.as_posix() if staged else None,
@@ -163,16 +166,18 @@ async def _item(runner: Runner, run: RunDetail, job: Job, steps: list[tuple[str,
             # (nosymfollow covers drives only), upgrade when rsync and tar can be given an open folder
             await off(_check_source, mp, item)
         raw, argv = None, cloud.with_config(st.argv, staging.parent)
-        if role == "extract" or (role == "fetch" and not dry_run):
+        look = role == "fetch" and "--dry-run" in st.argv
+        if role == "extract":
             # a full /data would hurt Home Assistant itself
             # shortcut: trusts the size the dry run read; a share that swaps in a larger archive since then fills staging
             # until tar fails and staging is removed, upgrade by listing the archive again right before the extract
-            # (the same goes for a bucket and rclone)
-            files = job.seen.files if role == "extract" else job.seen.create + job.seen.replace
-            rows = await off(spaces, s, dest, undo.as_posix(), staging.as_posix(), job.seen.bytes, 0, files)
+            rows = await off(spaces, s, dest, undo.as_posix(), staging.as_posix(), job.seen.bytes, 0, job.seen.files)
             if error := space_error([r for r in rows if r.folder == "staging"]):
                 raise Refused(error)
             staging.mkdir(mode=0o700)
+        elif role == "fetch":
+            if not look:  # the look right before it measured the room
+                staging.mkdir(mode=0o700)
         elif role == "copy":
             config = s.cfg.path.parent
             await off(_make_folder, config.as_posix(), undo.relative_to(config).as_posix())
@@ -183,7 +188,7 @@ async def _item(runner: Runner, run: RunDetail, job: Job, steps: list[tuple[str,
             row.copy_started = True
             # before the copy: a crash halfway must not lose where the replaced files are, nor that the source changed
             s.history.save(run)
-        elif role != "fetch":
+        else:
             raw = staging.parent / f"{staging.name}.{role}"
         code, lines = await runner._step(run, st, argv, log, None if raw is None else str(raw), st.argv,
                                          lambda name, size: objects.append((name, size)))
@@ -194,8 +199,8 @@ async def _item(runner: Runner, run: RunDetail, job: Job, steps: list[tuple[str,
             run.bytes = (run.bytes or 0) + stats.get("bytes", 0)
             run.exit_code = code or run.exit_code or 0
         if role == "fetch":
-            _check_fetch(target, item, lines, code)
-            if dry_run and len(objects) != rclone_stats(lines)["files"]:
+            _check_fetch(target, item, lines, code, await off(clash, objects, dest) if look else None)
+            if look and len(objects) != rclone_stats(lines)["files"]:
                 raise Refused(Message(code="restore_unreadable"))
         elif role in ("list", "extract"):
             if code != 0:
@@ -214,15 +219,16 @@ async def _item(runner: Runner, run: RunDetail, job: Job, steps: list[tuple[str,
             row.files, row.bytes = found
             # what the undo folder needs is only known after extracting: the compare before the copy checks it
             await room(True, row.bytes, 0, row.files)
-        elif role == "compare" or (role == "fetch" and dry_run):
-            cmp = await off(read_fetch, objects, dest) if raw is None else await off(read_compare, raw, dest, clouded)
+        elif role == "compare" or look:
+            cmp = (await off(read_fetch, list(dict(objects).items()), dest) if look
+                   else await off(read_compare, raw, dest, clouded))
             if cmp is None:
                 raise Refused(Message(code="restore_unreadable"))
             row.create, row.replace, row.bytes = cmp.create, cmp.replace, cmp.bytes
             st.output = [f"{cmp.create} new, {cmp.replace} replaced"]
             if cmp.blocked:
                 raise Refused(Message(code="restore_link_in_way", params={"path": cmp.blocked}))
-            if role == "fetch":  # staging gets every file, not only the new ones
+            if look:  # staging gets every file, not only the new ones
                 await room(True, cmp.bytes, cmp.old_bytes, cmp.create + cmp.replace)
             else:
                 await room(False, cmp.bytes, cmp.old_bytes, cmp.create)

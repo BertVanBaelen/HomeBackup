@@ -37,7 +37,7 @@ from homebackup import cloud, restore, restore_run
 from homebackup.models import Message, TargetIn
 from homebackup.overlap import overlaps
 from homebackup.policy import SOURCE_ROOTS, under
-from homebackup.restore import Compare, flags, paths, read_fetch, restorable, restore_plan
+from homebackup.restore import Compare, clash, flags, paths, read_fetch, restorable, restore_plan
 
 posix = pytest.mark.skipif(os.name == "nt", reason="POSIX file semantics")
 LOG = ["--config={rclone_config}", "--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s",
@@ -86,15 +86,17 @@ def skipped(name: str, size: int = 8, what: str = "copy") -> dict:
     return {"level": "notice", "msg": "Skipped ...", "skipped": what, "size": size, "object": name}
 
 
-def prints(s, item_id: str, code: int, *entries: dict):
-    """The fetch of this item prints these lines and ends with `code`; the rest stays as it was."""
+def prints(s, item_id: str, code: int, *entries: dict, look: bool | None = None):
+    """The fetch of this item prints these lines and ends with `code`; the rest stays as it was. `look`: only the one
+    that lists what differs, or only the one that fetches it."""
     fake = s.exec
 
     class Prints:
         calls = fake.calls
 
         async def __call__(self, argv, on_line, stdout_to=None):
-            if not is_fetch(argv) or not argv[2].endswith(f"/{item_id}"):
+            if (not is_fetch(argv) or not argv[2].endswith(f"/{item_id}")
+                    or look is not None and look != ("--dry-run" in argv)):
                 return await fake(argv, on_line, stdout_to)
             fake.calls.append(argv)
             for e in entries:
@@ -115,16 +117,18 @@ def test_the_argv_of_every_step(s, base, dry):
         undo, staging = (p.as_posix() for p in paths(s, "run1", s.items[i]))
         src, own = source(s, i).resolve().as_posix(), [
             "rsync", "-r", "-t", "-l", "--safe-links", "--modify-window=-1"]
-        want.append(("fetch", ["rclone", "copy", f"{root}/docs/{i}", staging, *LOG, f"--compare-dest={src}/",
-                               "--no-update-dir-modtime", *(["--dry-run"] if dry else [])]))
+        fetch = ["rclone", "copy", f"{root}/docs/{i}", staging, *LOG, f"--compare-dest={src}/", "--no-update-dir-modtime"]
+        want.append(("fetch", [*fetch, "--dry-run"]))
         if not dry:
-            want += [("compare", [*own, "--dry-run", "--out-format=%i %l %n", "--stats", f"{staging}/", f"{src}/"]),
+            want += [("fetch", fetch),
+                     ("compare", [*own, "--dry-run", "--out-format=%i %l %n", "--stats", f"{staging}/", f"{src}/"]),
                      ("copy", [*own, "--info=progress2", "--outbuf=L", "--stats", "--backup", f"--backup-dir={undo}",
                                f"{staging}/", f"{src}/"])]
     assert [(st.role, st.argv) for st in plan.steps] == want
-    first = plan.steps[0]
-    assert (first.origin, first.item_id, first.title) == ("core", "a", Message(code="step_fetch", params={"item": "n-a"}))
-    assert first.why == Message(code="why_fetch", params={"item": "n-a", "place": PLACE[base]})
+    for step, name in zip(plan.steps, ["fetch_check"] if dry else ["fetch_check", "fetch"], strict=False):
+        assert (step.origin, step.item_id) == ("core", "a")
+        assert step.title == Message(code=f"step_{name}", params={"item": "n-a"})
+        assert step.why == Message(code=f"why_{name}", params={"item": "n-a", "place": PLACE[base]})
 
 
 @pytest.mark.parametrize("path", ["/share", "/share/deep/docs ", "/homeassistant", "/backup"])
@@ -240,18 +244,18 @@ def test_a_restore_fetches_compares_and_copies(s):
     modes = []
 
     def look(argv):
-        if is_fetch(argv):
+        if is_fetch(argv) and "--dry-run" not in argv:
             modes.append((stat.S_IMODE(os.stat(argv[3]).st_mode), os.listdir(argv[3]),
                           [a for a in argv if a.startswith("--config=")]))
 
     s.exec.on_call = look
     r = real(s, "a", "b", dry=dry)
     assert r.status == "success" and statuses(r) == ["success"] * 2 and (r.files, r.bytes, r.exit_code) == (2, 16, 0)
-    assert kinds(s) == ["rclone", "compare", "copy"] * 2 and copied(s) == ["a", "b"]
+    assert kinds(s) == ["rclone", "rclone", "compare", "copy"] * 2 and copied(s) == ["a", "b"]
     tmp = s.data_dir / "tmp" / r.id
     assert modes == [(0o700, [], [f"--config={tmp.as_posix()}/rclone.conf"])] * 2 and not tmp.exists()
     saved = s.history.get(r.id)
-    assert [st.role for st in saved.steps] == [None] * 6 and [st.exit_code for st in saved.steps] == [0] * 6
+    assert [st.role for st in saved.steps] == [None] * 8 and [st.exit_code for st in saved.steps] == [0] * 8
     text = saved.model_dump_json() + "".join(line.msg for line in s.history.read_log(r.id))
     assert SECRET not in text and OBSCURED not in text and "--config={rclone_config}" in text
 
@@ -268,28 +272,29 @@ def test_a_count_that_does_not_match_is_unreadable(s):
 
 
 @posix
-@pytest.mark.parametrize("dry", [True, False])
+@pytest.mark.parametrize("dry, look", [(True, True), (False, True), (False, False)])
 @pytest.mark.parametrize("code, transfers", [(0, 0), (0, 1), (3, 0)])  # 1: a file with the name of the folder
-def test_nothing_there_is_not_nothing_to_do(s, dry, code, transfers):
+def test_nothing_there_is_not_nothing_to_do(s, dry, look, code, transfers):
     before = None if dry else dry_run(s, "a", "b")
-    entries = [skipped("a")] * transfers if dry else []
-    prints(s, "a", code, *entries, stats(listed=0, transfers=transfers))
+    entries = [skipped("a")] * transfers if look else []
+    prints(s, "a", code, *entries, stats(listed=0, transfers=transfers), look=look)
     r = dry_run(s, "a", "b") if dry else real(s, "a", "b", dry=before)
     assert codes(r) == {"a": "restore_folder_missing", "b": None} and r.status == "failure"
     assert r.restore[0].message.params == {"path": "docs/a"} and copied(s) == ([] if dry else ["b"])
 
 
 @posix
-@pytest.mark.parametrize("dry", [True, False])
+@pytest.mark.parametrize("dry, look", [(True, True), (False, True), (False, False)])
 @pytest.mark.parametrize("code", [1, 5, 6, 8, 10, 143])
-def test_a_fetch_that_fails_halfway_applies_nothing(s, dry, code):
+def test_a_fetch_that_fails_halfway_applies_nothing(s, dry, look, code):
     before = None if dry else dry_run(s, "a", "b")
-    prints(s, "a", code, skipped("x"), stats(transfers=1))
+    prints(s, "a", code, *[skipped("x")] * look, stats(transfers=1), look=look)
     r = dry_run(s, "a", "b") if dry else real(s, "a", "b", dry=before)
     assert codes(r) == {"a": "restore_fetch_failed", "b": None}
     assert r.restore[0].message.params == {"exit_code": code} and r.restore[0].copy_started is False
     if not dry:
-        assert kinds(s) == ["rclone", "rclone", "compare", "copy"] and copied(s) == ["b"]
+        assert kinds(s) == ["rclone"] * (1 if look else 2) + ["rclone", "rclone", "compare", "copy"]
+        assert copied(s) == ["b"]
     assert not list((s.data_dir / "tmp").glob("restore-*"))
 
 
@@ -306,7 +311,7 @@ def test_why_a_fetch_failed(s, line, code):
 
 @posix
 def test_no_space_in_staging_is_known_before_the_fetch(s, monkeypatch):
-    prints(s, "a", 0, skipped("mine.txt", 5000), skipped("new", 1), stats(transfers=2))
+    prints(s, "a", 0, skipped("mine.txt", 5000), skipped("new", 1), stats(transfers=2), look=True)
     dry = dry_run(s, "a", "b")
     need = 5001 + 2 * 4096
     assert dry.restore[0].space[2].need == need
@@ -316,8 +321,52 @@ def test_no_space_in_staging_is_known_before_the_fetch(s, monkeypatch):
             (2, free) if path.startswith(f"{s.data_dir.as_posix()}/tmp/") and path.endswith("/a") else (1, 10**15)))
         calls(s).clear()
         r = real(s, "a", "b", dry=dry)
-        assert len([a for a in fetches(s) if a[2].endswith("/a")]) == fetched
+        assert len([a for a in fetches(s) if a[2].endswith("/a") and "--dry-run" not in a]) == fetched
         assert (codes(r)["a"] == "restore_no_space") is (not fetched) and codes(r)["b"] is None
+
+
+@posix
+def test_the_source_was_lost_after_the_dry_run(s, monkeypatch):
+    """What must be fetched is looked up again: the numbers of the dry run are the difference with the source then."""
+    plain = s.exec
+    prints(s, "a", 0, stats(listed=9))
+    dry = dry_run(s, "a")
+    assert (dry.restore[0].create, dry.restore[0].bytes) == (0, 0)
+    s.exec = plain
+    prints(s, "a", 0, skipped("big", 10**9), stats(transfers=1), look=True)
+    monkeypatch.setattr(restore, "_measure", lambda path: (
+        (2, restore.GIB) if path.startswith(f"{s.data_dir.as_posix()}/tmp/") else (1, 10**15)))
+    r = real(s, "a", dry=dry)
+    assert codes(r) == {"a": "restore_no_space"} and ["--dry-run" in a for a in fetches(s)] == [True]
+
+
+@posix
+def test_objects_that_a_retry_lists_again_count_once(s):
+    prints(s, "a", 0, *[skipped("x", 4), skipped("y", 4)] * 2, skipped("z", 4), stats(transfers=5))
+    r = dry_run(s, "a")
+    assert (r.status, r.restore[0].create, r.restore[0].bytes) == ("success", 3, 12)
+    assert r.restore[0].space[2].need == 12 + 3 * 4096
+
+
+def test_a_name_that_is_a_file_and_a_folder(tmp_path):
+    dest = tmp_path.as_posix()
+    assert clash([("sub/x", 1), ("subs", 1), ("sub/y", 1), ("z", 1)], dest) is None
+    assert clash([("a/sub/deep/x", 1), ("z", 1), ("a/sub", 1)], dest) == "a/sub"
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "file").write_text("x")
+    assert clash([("file", 1), ("folder/x", 1)], dest) is None
+    assert clash([("z", 1), ("folder", 1)], dest) == "folder"
+    assert clash([("z", 1), ("file/deep/x", 1)], dest) == "file"
+
+
+@posix
+@pytest.mark.parametrize("dry", [True, False])
+def test_a_clash_on_the_target_is_refused_before_the_fetch(s, dry):
+    before = None if dry else dry_run(s, "a", "b")
+    prints(s, "a", 0, skipped("sub"), skipped("sub/x"), stats(transfers=2, listed=3), look=True)
+    r = dry_run(s, "a", "b") if dry else real(s, "a", "b", dry=before)
+    assert codes(r) == {"a": "restore_file_and_folder", "b": None}
+    assert r.restore[0].message.params == {"path": "sub"} and copied(s) == ([] if dry else ["b"])
 
 
 @posix
@@ -325,7 +374,7 @@ def test_cancel_during_a_fetch(s):
     dry = dry_run(s, "a", "b")
 
     async def body():
-        inside, _ = hold(s, is_fetch)
+        inside, _ = hold(s, lambda a: is_fetch(a) and "--dry-run" not in a)
         r = record(s, "a", "b", dry=dry)
         s.runner.request_restore(r)
         await inside.wait()

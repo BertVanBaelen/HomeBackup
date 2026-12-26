@@ -529,7 +529,8 @@ def test_restore_where_a_file_is_now_a_folder_or_the_other_way_round(store, remo
         (source / "sub").write_text("a file")
     before = tree(source)
     dry, r = bring_back(store, remote)
-    assert row(dry)[:2] == ("failure", "restore_fetch_failed") and r is None and tree(source) == before
+    assert row(dry)[:2] == ("failure", "restore_file_and_folder") and r is None and tree(source) == before
+    assert dry.restore[0].message.params == {"path": "a.txt" if folder else "sub"}
 
 
 @needs_rsync
@@ -553,6 +554,20 @@ def test_restore_from_a_folder_that_is_not_there(store, remote, backed, what, wh
     dry, r = bring_back(store, remote, between=spoil if when == "between" else None)
     assert row(dry if when == "before" else r)[:2] == ("failure", "restore_folder_missing")
     assert tree(source) == before
+
+
+@needs_rsync
+def test_the_staging_space_is_for_what_must_be_fetched_now(store, remote, backed, monkeypatch):
+    _, source, _ = backed
+
+    def lost():
+        shutil.rmtree(source)
+        monkeypatch.setattr(restore, "_measure", lambda path: (
+            (2, restore.GIB) if path.startswith(f"{store.data_dir}/tmp/") else (1, 10**15)))
+
+    dry, r = bring_back(store, remote, between=lost)
+    assert row(dry) == ("success", None, 0, 0) and row(r)[:2] == ("failure", "restore_no_space")
+    assert not source.exists()
 
 
 @needs_rsync
@@ -601,51 +616,61 @@ def test_cancel_during_a_fetch(store, remote, backed):
     assert row(bring_back(store, remote)[1]) == ("success", None, 1, 0) and tree(source) == full
 
 
+class FakeS3:
+    """An S3 server that lists and serves any names, which `rclone serve s3` cannot: `objects` maps a key to its content,
+    and listing a prefix of `deny` fails once for each time it is in there."""
+
+    def __init__(self):
+        fake, self.objects, self.deny, self.listed = self, {}, [], 0
+
+        class S3(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def answer(self, code, body, **headers):
+                self.send_response(code)
+                for k, v in {"Content-Length": len(body), **headers}.items():
+                    self.send_header(k.replace("_", "-"), str(v))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+
+            def do_GET(self):
+                url = urlsplit(self.path)
+                query, key = parse_qs(url.query), unquote(url.path).split("/", 2)[2:]
+                if key and key[0]:
+                    found = fake.objects.get(key[0])
+                    return self.answer(404 if found is None else 200, found or b"", ETag='"0"',
+                                       Last_Modified=formatdate(OLD, usegmt=True))
+                fake.listed += 1
+                prefix = query.get("prefix", [""])[0]
+                if prefix in fake.deny:
+                    fake.deny.remove(prefix)
+                    return self.answer(403, b"<Error><Code>AccessDenied</Code></Error>", Content_Type="application/xml")
+                rows = "".join(f"<Contents><Key>{n}</Key><Size>{len(c)}</Size><ETag>&quot;0&quot;</ETag>"
+                               "<LastModified>2020-09-13T12:26:40.000Z</LastModified></Contents>"
+                               # names that climb out are in every listing
+                               for n, c in fake.objects.items()
+                               if not n.startswith(prefix) or "/" not in n[len(prefix):] or "//" in n or "/." in n)
+                folders = {prefix + n[len(prefix):].split("/")[0] for n in fake.objects
+                           if n.startswith(prefix) and "/" in n[len(prefix):] and "//" not in n and "/." not in n}
+                rows += "".join(f"<CommonPrefixes><Prefix>{f}/</Prefix></CommonPrefixes>" for f in folders)
+                body = f"<ListBucketResult><IsTruncated>false</IsTruncated>{rows}</ListBucketResult>"
+                return self.answer(200, body.encode(), Content_Type="application/xml")
+
+            do_HEAD = do_GET
+
+            def log_message(self, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), S3)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
 @pytest.fixture
-def hostile():
-    """An S3 server that lists names that climb out of the folder: S3 allows any name."""
-    names = ["p/../evil", "/p/evil", "p/a/../../evil", "p//evil", "p/./evil", "p/ok"]
-
-    class S3(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def answer(self, code, body, **headers):
-            self.send_response(code)
-            for k, v in {"Content-Length": len(body), **headers}.items():
-                self.send_header(k.replace("_", "-"), str(v))
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
-
-        def do_GET(self):
-            url = urlsplit(self.path)
-            query, key = parse_qs(url.query), unquote(url.path).split("/", 2)[2:]
-            if key and key[0]:
-                known = key[0] in names
-                return self.answer(200 if known else 404, b"EVIL" if known else b"", ETag='"0"',
-                                   Last_Modified=formatdate(OLD, usegmt=True))
-            asked.append(query)
-            rows = "".join(f"<Contents><Key>{n}</Key><Size>4</Size><ETag>&quot;0&quot;</ETag>"
-                           "<LastModified>2020-09-13T12:26:40.000Z</LastModified></Contents>" for n in names)
-            body = f"<ListBucketResult><IsTruncated>false</IsTruncated>{rows}</ListBucketResult>"
-            return self.answer(200, body.encode(), Content_Type="application/xml")
-
-        do_HEAD = do_GET
-
-        def log_message(self, *args):
-            pass
-
-    asked = []
-    server = ThreadingHTTPServer(("127.0.0.1", 0), S3)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield server.server_address[1], asked
-    server.shutdown()
-    server.server_close()
-
-
-@needs_rsync
-def test_restore_from_a_hostile_listing(store, tmp_path, monkeypatch, hostile):
-    port, asked = hostile
+def s3(store, tmp_path, monkeypatch):
+    """(the fake server, its target as a Cloud, the source folder of the item that has a good backup in `p`)"""
+    fake = FakeS3()
+    port = fake.server.server_address[1]
     monkeypatch.setattr(restore, "_measure", lambda path: (1, 10**15))
     monkeypatch.setattr(cloud, "s3_url", lambda t: f"http://127.0.0.1:{port}")
     t = target(R2, id="tg_real")
@@ -656,9 +681,47 @@ def test_restore_from_a_hostile_listing(store, tmp_path, monkeypatch, hostile):
     store.cfg.config.items.append(it)
     source = store.sources["/share"] / "src"
     source.mkdir()
-    (source / "evil").write_text("mine")
     backed_up(store, it.id)
-    dry, r = bring_back(store, Cloud(t, tmp_path, [], port))
-    assert asked and row(r)[:2] == ("success", None), log(store, r)
+    yield fake, Cloud(t, tmp_path, [], port), source
+    fake.server.shutdown()
+    fake.server.server_close()
+
+
+@needs_rsync
+def test_restore_from_a_hostile_listing(store, tmp_path, s3):
+    fake, remote, source = s3
+    fake.objects = dict.fromkeys(["p/../evil", "/p/evil", "p/a/../../evil", "p//evil", "p/./evil", "p/ok"], b"EVIL")
+    (source / "evil").write_text("mine")
+    dry, r = bring_back(store, remote)
+    assert fake.listed and row(r)[:2] == ("success", None), log(store, r)
     assert tree(source) == {"evil": b"mine", "ok": b"EVIL"} and row(dry)[2:] == (1, 0)
     assert [p for p in tmp_path.rglob("*") if p.is_file() and p.read_bytes() == b"EVIL"] == [source / "ok"]
+
+
+@needs_rsync
+@pytest.mark.parametrize("there", [{}, {"sub/x": b"XXXX", "z": b"ZZZZ"}, {"sub/x": b"XXXX"}, {"sub": b"FILE", "z": b"ZZZZ"}],
+                         ids=["empty", "folder", "folder, z lost", "old file"])
+def test_restore_a_name_that_is_a_file_and_a_folder_on_the_target(store, s3, there):
+    """A file that became a folder leaves both: a backup deletes nothing."""
+    fake, remote, source = s3
+    fake.objects = {"p/sub": b"FILE", "p/sub/x": b"XXXX", "p/z": b"ZZZZ"}
+    for name, content in there.items():
+        write(source / name, content)
+    dry, r = bring_back(store, remote)
+    assert row(dry)[:2] == ("failure", "restore_file_and_folder") and r is None, log(store, dry)
+    assert dry.restore[0].message.params == {"path": "sub"} and tree(source) == there
+    del fake.objects["p/sub"]
+    (source / "sub").unlink() if "sub" in there else None
+    _, r = bring_back(store, remote)
+    assert row(r)[:2] == ("success", None) and tree(source) == {"sub/x": b"XXXX", "z": b"ZZZZ"}
+
+
+@needs_rsync
+def test_restore_counts_each_object_once_when_rclone_tries_again(store, s3):
+    fake, remote, source = s3
+    fake.objects = {"p/a": b"aaaa", "p/d/x": b"XXXX", "p/e/y": b"YYYY"}
+    fake.deny = ["p/d/"]
+    dry, r = bring_back(store, remote)
+    assert fake.deny == [] and any(level == "ERROR" for level, _ in log(store, dry))
+    assert row(dry) == row(r) == ("success", None, 3, 0) and dry.restore[0].bytes == 12
+    assert tree(source) == {"a": b"aaaa", "d/x": b"XXXX", "e/y": b"YYYY"}
