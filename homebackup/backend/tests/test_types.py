@@ -117,6 +117,13 @@ def test_user_types_cannot_override_builtins(tmp_path, tid):
     assert types[f"user/{tid}"].meta.error.code == "type_id_reserved"
 
 
+def test_a_user_type_cannot_call_itself_core(tmp_path):
+    """Steps of origin "core" may run mount, tar and rclone, and a type's steps carry its id as origin."""
+    make(tmp_path, "core")
+    t = load_approved(tmp_path)["core"]
+    assert t.steps is None and t.meta.error.code == "type_id_reserved"
+
+
 def test_invalid_json_import_error_and_missing_steps(tmp_path):
     (tmp_path / "aaa").mkdir()
     (tmp_path / "aaa" / "type.json").write_text("{nope")
