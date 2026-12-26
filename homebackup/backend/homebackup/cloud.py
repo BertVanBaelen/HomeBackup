@@ -38,6 +38,10 @@ ERRORS = [(re.compile(pattern), code) for pattern, code in (  # the first one th
     ("NoSuchBucket|directory not found", "cloud_place_missing"),
     ("dial |no such host|i/o timeout|connection refused|network is unreachable|request send failed", "host_unreachable"),
 )]
+# rclone's lines about a file it could not copy or a folder it could not read
+FAILED = re.compile(r": (Failed to copy|partial file rename failed|corrupted on transfer|failed to open directory .*"
+                    r"|error reading (source|destination) (root )?directory): ")
+CUT_OFF = re.compile("context deadline exceeded|max transfer duration reached")  # ... because the time budget ended
 
 
 def target_error(t: Target) -> Message | None:
@@ -141,10 +145,10 @@ def problem(t: Target, lines: list[str], code: int) -> Message:
     return Message(code=found, params=params.get(found, {}))
 
 
-def uploads_failed(stats: dict[str, int], lines: list[str]) -> bool:
-    """After exit 10: did anything go wrong besides the time budget? rclone counts that stop as one error, and starts
-    counting again at each attempt."""
-    return stats.get("errors", 0) > 1 or any(re.match(r"Attempt \d+/\d+ failed", line) for line in lines)
+def uploads_failed(lines: list[str]) -> bool:
+    """After exit 10: did anything go wrong besides the time budget? The error count cannot tell: it includes the times
+    of folders that were not made yet and listings that were cut off."""
+    return any(FAILED.search(line) and not CUT_OFF.search(line) for line in lines)
 
 
 def budget(t: Target) -> int:

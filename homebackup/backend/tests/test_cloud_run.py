@@ -173,9 +173,20 @@ def test_the_budget_message_names_the_targets_own_hours(store):
     assert run(store, it).message.params == {"hours": 12}
 
 
-# as printed by a run that --max-duration ends: rclone counts the stop itself as one error
-STOPPED = [{"level": "error", "msg": "Cancelling sync due to fatal error: max transfer duration reached as set by --max-duration"},
-           {"level": "error", "msg": "Fatal error received - not attempting retries"}]
+def error(name: str, msg: str) -> dict:
+    return {"level": "error", "object": name, "msg": msg}
+
+
+# as printed by a run that --max-duration ends
+STOPPED = [error("S3 bucket b path p", "max transfer duration reached as set by --max-duration"),
+           {"level": "error", "msg": "Cancelling sync due to fatal error: max transfer duration reached as set by --max-duration"},
+           {"level": "error", "msg": "Fatal error received - not attempting retries"},
+           {"level": "notice", "msg": "Failed to copy with 72 errors: last error was: max transfer duration reached as set by "
+            "--max-duration"}]
+# errors that the stop itself causes: folders whose files were not sent yet, and a listing that it cut off
+CUT_OFF = [error("d2/sub", "Failed to update directory timestamp or metadata: SetModTime failed: file does not exist"),
+           error("d3", "error reading source directory: context deadline exceeded"),
+           error("d4", "error reading destination directory: context deadline exceeded")]
 READ_ONLY = {"level": "error", "object": "a", "msg": 'Failed to copy: Put mkParentDir failed: mkdir "/x" failed: sftp: '
              '"Read only file system" (SSH_FX_FAILURE)'}
 DENIED = {"level": "error", "object": "a", "msg": "Failed to copy: operation error S3: PutObject, https response error "
@@ -186,10 +197,22 @@ ATTEMPT = {"level": "error", "msg": "Attempt 1/3 failed with 9 errors and: sftp:
 @pytest.mark.parametrize("entries,status,code,params", [
     ([*STOPPED, stats(errors=1, transfers=7)], "warning", "cloud_budget", {"hours": 6}),
     ([*STOPPED, stats(errors=1)], "warning", "cloud_budget", {"hours": 6}),  # all its time went to comparing
+    ([*CUT_OFF, *STOPPED, stats(errors=72, transfers=7)], "warning", "cloud_budget", {"hours": 6}),
+    ([*CUT_OFF, *STOPPED, stats(errors=5)], "warning", "cloud_budget", {"hours": 6}),
+    *[([*CUT_OFF, error("a", msg), *STOPPED, stats(errors=5, transfers=7)], "warning", "rclone_partial", {"exit_code": 10})
+      for msg in (
+        'failed to open directory "a": open /share/documents/a: permission denied',
+        "error reading source directory: input/output error",
+        "error reading destination directory: input/output error",
+        'partial file rename failed: Move Rename failed: sftp: "can\'t move object" (SSH_FX_FAILURE)',
+        "corrupted on transfer: sizes differ src(Local file system at x) 9 vs dst(sftp://x) 5",
+      )],
+    ([error("", 'failed to open directory "": open /share/documents: permission denied'), *STOPPED, stats(errors=2)],
+     "failure", "rclone_failed", {"exit_code": 10}),
     ([READ_ONLY, *STOPPED, stats(errors=1159)], "failure", "rclone_failed", {"exit_code": 10}),
     ([DENIED, *STOPPED, stats(errors=2)], "failure", "cloud_credentials", {}),
     ([READ_ONLY, *STOPPED, stats(errors=2, transfers=7)], "warning", "rclone_partial", {"exit_code": 10}),
-    # the errors are counted per attempt: the count of the last one says nothing about the first
+    # an earlier attempt
     ([READ_ONLY, ATTEMPT, *STOPPED, stats(errors=1)], "failure", "rclone_failed", {"exit_code": 10}),
     ([READ_ONLY, ATTEMPT, *STOPPED, stats(errors=1, transfers=7)], "warning", "rclone_partial", {"exit_code": 10}),
 ])

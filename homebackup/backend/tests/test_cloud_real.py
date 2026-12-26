@@ -80,11 +80,11 @@ def host_keys(tmp_path_factory):
     return tmp_path_factory.mktemp("host-keys")
 
 
-def one_second_budget(m):
+def short_budget(m, time="1s"):
     real = cloud.copy_argv
     m.setattr("homebackup.plans.copy_argv",
-              lambda *args: [a if a != "--max-duration=6h" else "--max-duration=1s" for a in real(*args)])
-    m.setattr(policy, "RCLONE_BUDGET", policy.re.compile("--max-duration=1s"))
+              lambda *args: [a if a != "--max-duration=6h" else f"--max-duration={time}" for a in real(*args)])
+    m.setattr(policy, "RCLONE_BUDGET", policy.re.compile(f"--max-duration={time}"))
 
 
 @pytest.fixture(params=["s3", "sftp"])
@@ -257,10 +257,10 @@ def test_a_stopped_server(store, remote):
 
 def test_the_time_budget_ends_a_run_and_the_next_one_goes_on(store, remote, monkeypatch):
     it, source, there = add(store, remote)
-    for n in range(20):
-        write(source / f"{n:02}", os.urandom(200_000))
+    for n in range(20):  # nested: rclone then also fails to set the times of folders it has not made yet
+        write(source / f"d{n:02}" / "sub" / "f", os.urandom(200_000))
     with monkeypatch.context() as m:
-        one_second_budget(m)
+        short_budget(m)
         store.exec.extra = ["--bwlimit=1M"]
         r = run(store, it)
     assert (r.status, r.exit_code) == ("warning", 10), log(store, r)
@@ -272,6 +272,17 @@ def test_the_time_budget_ends_a_run_and_the_next_one_goes_on(store, remote, monk
     assert (r.status, r.files) == ("success", 20 - len(done)) and tree(there) == tree(source)
 
 
+def test_the_time_budget_ends_a_run_that_only_compares(store, remote, monkeypatch):
+    it, source, _ = add(store, remote)
+    for n in range(4000):
+        write(source / f"d{n // 4}" / f"s{n % 4}" / "f", "x")
+    assert run(store, it).files == 4000
+    short_budget(monkeypatch, "100ms")
+    for _ in range(3):  # in some runs it cuts off the listing of a folder, which rclone calls an error
+        r = run(store, it)
+        assert (r.status, r.exit_code, r.files, r.message.code) == ("warning", 10, 0, "cloud_budget"), log(store, r)
+
+
 def test_the_time_budget_does_not_hide_that_every_upload_failed(store, remote, monkeypatch):
     remote.stop()
     remote.argv.append("--read-only")
@@ -279,7 +290,7 @@ def test_the_time_budget_does_not_hide_that_every_upload_failed(store, remote, m
     it, source, _ = add(store, remote)
     for n in range(6000):
         (source / str(n)).write_text("x")
-    one_second_budget(monkeypatch)
+    short_budget(monkeypatch)
     r = run(store, it)
     assert (r.status, r.exit_code, r.files) == ("failure", 10, 0) and tree(remote.folder) == {}
     assert r.message.code == "rclone_failed" and store.history.newest(it.id, good=True) is None
