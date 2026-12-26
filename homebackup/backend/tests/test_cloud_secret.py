@@ -9,10 +9,12 @@ import subprocess
 import time
 
 import pytest
+import yaml
 from test_cloud_target import ACCOUNT, BOX, R2, SHARE, target
 
 from homebackup import cloud
 from homebackup.models import TargetIn
+from homebackup.store import Store
 from homebackup.system import FakeExec, real_exec
 
 SECRET = "CLEAR-s3cret-value0"
@@ -140,23 +142,23 @@ def on_disk(store) -> dict[str, bytes]:
 
 def test_r2_stores_the_secret(store):
     t = save(store, R2, password=SECRET)
-    assert store.cfg.secret(t.id) == SECRET and store._stored_secret(t) == SECRET
+    assert store.cfg.secret(t) == SECRET and store._stored_secret(t) == SECRET
 
 
 def test_a_storage_box_stores_the_obscured_password_only(tmp_path, store):
     t = save(store, BOX, password=SECRET)
-    assert store.cfg.secret(t.id) == OBSCURED
+    assert store.cfg.secret(t) == OBSCURED
     assert not [p for p in tmp_path.rglob("*") if p.is_file() and SECRET.encode() in p.read_bytes()]
 
 
 @pytest.mark.parametrize("password", ["a=b", "password=x", "tail ", "a\npassword=b"])
 def test_secret_is_what_was_saved(store, password):
     t = save(store, SHARE, password=password)
-    assert store.cfg.secret(t.id) == password
+    assert store.cfg.secret(t) == password
 
 
 def test_no_secret_saved(store):
-    assert store.cfg.secret("tg_none") is None
+    assert store.cfg.secret(target(R2, id="tg_none")) is None
     assert store._stored_secret(target(R2)) is None and store._stored_secret(target(R2, id="tg_none")) is None
 
 
@@ -176,7 +178,7 @@ def test_a_refused_or_failed_secret_changes_nothing(store, client, password, exi
 def test_an_empty_password_keeps_the_old_one(store, base, stored, password):
     t = save(store, base, password=SECRET)
     save(store, base, t.id, name="renamed", password=password)
-    assert store.targets[t.id].name == "renamed" and store.cfg.secret(t.id) == stored
+    assert store.targets[t.id].name == "renamed" and store.cfg.secret(t) == stored
 
 
 @pytest.mark.parametrize("before,after", [
@@ -187,7 +189,7 @@ def test_another_kind_provider_or_protocol_forgets_the_password(store, before, a
     changed = target(after, id=t.id)
     assert store._stored_secret(t) and store._stored_secret(changed) is None  # also before it is saved
     save(store, after, t.id)
-    assert not store.cfg.has_password(t.id) and store._stored_secret(changed) is None
+    assert not store.cfg.cred_path(t.id).exists() and store._stored_secret(changed) is None
 
 
 def test_the_old_password_is_gone_even_when_the_save_fails(store, monkeypatch):
@@ -195,7 +197,7 @@ def test_the_old_password_is_gone_even_when_the_save_fails(store, monkeypatch):
     monkeypatch.setattr(store.cfg, "save", lambda: (_ for _ in ()).throw(OSError("disk full")))
     with pytest.raises(OSError):
         save(store, R2, t.id)
-    assert not store.cfg.has_password(t.id)
+    assert not store.cfg.cred_path(t.id).exists()
 
 
 def test_a_target_deleted_while_its_password_is_obscured(store, client):
@@ -203,7 +205,7 @@ def test_a_target_deleted_while_its_password_is_obscured(store, client):
     store.exec.on_call = lambda argv: store.delete_target(t.id)
     r = client.put(f"/api/v1/targets/{t.id}", json={**BOX, "password": SECRET})
     assert r.status_code == 404
-    assert t.id not in store.targets and not store.cfg.has_password(t.id)
+    assert t.id not in store.targets and not store.cfg.cred_path(t.id).exists()
 
 
 def test_a_file_that_became_invalid_while_the_password_is_obscured(store, client):
@@ -222,6 +224,36 @@ def test_testing_a_share_never_uses_a_saved_cloud_secret(store, client):
     client.post("/api/v1/targets/test", json={**SHARE, "id": t.id})
     mount = next(c for c in store.exec.calls if c[0] == "mount")
     assert str(store.cfg.cred_path(t.id)) not in " ".join(mount)
+
+
+def turned_by_hand(store, t, into: dict) -> dict:
+    """homebackup.yaml edited: the same id, another kind of target -> the store after a reload, and after a restart."""
+    data = yaml.safe_load(store.cfg.path.read_text(encoding="utf-8"))
+    data["targets"] = [{**into, "id": t.id} if x["id"] == t.id else x for x in data["targets"]]
+    store.cfg.path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert store.reload_config().valid
+    return {"reload": store, "restart": Store.demo(store.data_dir, rsync_seconds=0, start_running=False)}
+
+
+@pytest.mark.parametrize("before,after", [(SHARE, R2), (SHARE, BOX), (R2, BOX), (BOX, R2), (R2, SHARE), (BOX, SHARE)])
+def test_a_secret_is_not_reused_for_a_target_changed_by_hand(store, before, after):
+    t = save(store, before, password=SECRET)
+    for s in turned_by_hand(store, t, after).values():
+        now = s.targets[t.id]
+        assert now.kind == after["kind"] and s._stored_secret(now) is None and not s.cfg.has_password(now)
+
+
+@pytest.mark.parametrize("base,line", [(SHARE, f"password={SECRET}"), (R2, f"cloudflare={SECRET}"),
+                                       (BOX, f"hetzner_storagebox={OBSCURED}")], ids=["share", "r2", "box"])
+def test_the_credentials_file_says_what_the_secret_is_for(store, base, line):
+    t = save(store, base, password=SECRET)  # mount.cifs only knows password=
+    assert store.cfg.cred_path(t.id).read_text() == f"username={base['username']}\n{line}\n"
+    assert store.cfg.has_password(t)
+
+
+def test_a_share_password_cannot_pose_as_a_cloud_secret(store):
+    t = save(store, SHARE, password=f"x\ncloudflare={SECRET}")
+    assert store.cfg.secret(target(R2, id=t.id)) is None
 
 
 # --- leaks ------------------------------------------------------------------------------------

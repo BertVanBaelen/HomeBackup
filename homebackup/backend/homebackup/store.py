@@ -394,7 +394,7 @@ class Store:
     def _stored_secret(self, t: Target) -> str | None:
         """The saved secret, if it was saved for the same kind of target as `t` is (now, perhaps unsaved)."""
         saved = self.targets.get(t.id)
-        return self.cfg.secret(t.id) if saved and _identity(saved) == _identity(t) else None
+        return self.cfg.secret(t) if saved and _identity(saved) == _identity(t) else None
 
     def delete_target(self, target_id: str):
         if any(i.target_id == target_id for i in self.items.values()):
@@ -421,7 +421,7 @@ class Store:
 
     async def target_views(self) -> list[TargetView]:
         devices = await self.devices()
-        return [TargetView(**t.model_dump(), password_set=self.cfg.has_password(t.id),
+        return [TargetView(**t.model_dump(), password_set=self.cfg.has_password(t),
                            status=await self.target_status(t, devices),
                            used_by=[i.id for i in self.items.values() if i.target_id == t.id])
                 for t in self.targets.values()]

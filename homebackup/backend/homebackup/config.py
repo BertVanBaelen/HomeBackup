@@ -80,16 +80,17 @@ class ConfigFile:
     def cred_path(self, target_id: str) -> Path:
         return self.secrets_dir / f"{target_id}.cred"
 
-    def has_password(self, target_id: str) -> bool:
-        return self.cred_path(target_id).exists()
+    def has_password(self, target: Target) -> bool:
+        return self.secret(target) is not None
 
-    def secret(self, target_id: str) -> str | None:
-        """What set_password stored, or None."""
+    def secret(self, target: Target) -> str | None:
+        """What set_password stored for this kind of target, or None."""
         try:
-            text = self.cred_path(target_id).read_text(encoding="utf-8")
+            text = self.cred_path(target.id).read_text(encoding="utf-8")
         except FileNotFoundError:
             return None
-        return text.partition("\npassword=")[2].removesuffix("\n")
+        line, key = text.partition("\n")[2], _secret_key(target)  # the first line is the user name
+        return line.removeprefix(key).removesuffix("\n") if line.startswith(key) else None
 
     def set_password(self, target: Target, password: str):
         """Writes a mount.cifs credentials file, readable by the add-on only: created 0600 under a temporary name
@@ -100,7 +101,7 @@ class ConfigFile:
         fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(f"username={target.username or ''}\npassword={password}\n")
+                f.write(f"username={target.username or ''}\n{_secret_key(target)}{password}\n")
             os.replace(tmp, p)
         except BaseException:
             tmp.unlink(missing_ok=True)
@@ -108,6 +109,12 @@ class ConfigFile:
 
     def delete_password(self, target_id: str):
         self.cred_path(target_id).unlink(missing_ok=True)
+
+
+def _secret_key(t: Target) -> str:
+    """Names what the secret is for, so a target changed by hand in the YAML never sends it elsewhere.
+    mount.cifs reads `password=` only."""
+    return f"{t.provider}=" if t.kind == "cloud" else "password="
 
 
 def new_id(prefix: str) -> str:

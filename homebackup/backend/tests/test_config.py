@@ -17,7 +17,7 @@ def test_roundtrip_and_restart(tmp_path, store):
     raw = (tmp_path / "homebackup.yaml").read_text()
     assert "nas2" in raw and "s3cret" not in raw and "time_zone" not in raw
     again = Store.demo(tmp_path, rsync_seconds=0, start_running=False)  # same folder: a restart
-    assert again.targets[saved.id].name == "nas2" and again.cfg.has_password(saved.id)
+    assert again.targets[saved.id].name == "nas2" and again.cfg.has_password(saved)
 
 
 def test_credentials_file_is_private(tmp_path):
