@@ -15,7 +15,8 @@ from homebackup.models import Hooks, Message
 from homebackup.store import Store
 
 ITEM = "docs"
-LOG = ["--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s", "--low-level-retries=3"]
+LOG = ["--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s", "--timeout=60s",
+       "--low-level-retries=3"]
 both = pytest.mark.parametrize("base", [R2, BOX], ids=["r2", "box"])
 
 
@@ -73,7 +74,7 @@ def test_the_plan_is_one_core_copy(store, base, remote, place, dry_run):
     assert step.title == Message(code="step_cloud_copy")
     assert step.why == Message(code="why_cloud_copy", params={"place": place})
     assert step.argv == ["rclone", "copy", "/share/documents", remote, "--config={rclone_config}", *LOG,
-                         "--local-no-check-updated", "--max-duration=6h", "--cutoff-mode=soft",
+                         "--local-no-check-updated", "--partial-suffix=.hb-partial", "--max-duration=6h", "--cutoff-mode=soft",
                          *(["--dry-run"] if dry_run else [])]
 
 
@@ -202,6 +203,7 @@ ATTEMPT = {"level": "error", "msg": "Attempt 1/3 failed with 9 errors and: sftp:
     *[([*CUT_OFF, error("a", msg), *STOPPED, stats(errors=5, transfers=7)], "warning", "rclone_partial", {"exit_code": 10})
       for msg in (
         'failed to open directory "a": open /share/documents/a: permission denied',
+        'failed to get info about directory entry "/share/documents/a/f": lstat /share/documents/a/f: permission denied',
         "error reading source directory: input/output error",
         "error reading destination directory: input/output error",
         'partial file rename failed: Move Rename failed: sftp: "can\'t move object" (SSH_FX_FAILURE)',

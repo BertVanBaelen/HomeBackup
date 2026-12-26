@@ -22,9 +22,11 @@ STAGING = "/data/tmp/r1/it1"
 PROBE = "hb:bucket/.homebackup-probe"
 
 CONFIG = "--config={rclone_config}"
-LOG = ["--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s", "--low-level-retries=3"]
-BACKUP_OPTIONS = [CONFIG, *LOG, "--local-no-check-updated", "--max-duration=6h", "--cutoff-mode=soft"]
-FETCH_OPTIONS = [CONFIG, *LOG, f"--compare-dest={SRC}/", "--no-update-dir-modtime"]
+LOG = ["--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s", "--timeout=60s",
+       "--low-level-retries=3"]
+BACKUP_OPTIONS = [CONFIG, *LOG, "--local-no-check-updated", "--partial-suffix=.hb-partial", "--max-duration=6h",
+                  "--cutoff-mode=soft"]
+FETCH_OPTIONS = [CONFIG, *LOG, f"--compare-dest={SRC}/", "--no-update-dir-modtime", "--exclude=*.hb-partial"]
 PROBE_OPTIONS = [CONFIG, "--use-json-log", "--contimeout=10s", "--retries=1", "--low-level-retries=1"]
 
 BACKUP = ["rclone", "copy", SRC, REMOTE, *BACKUP_OPTIONS]
@@ -87,7 +89,8 @@ def test_built_probes_are_accepted(base):
     "--password-command=x", "--metadata-mapper=x", "--sftp-ssh=x", "--sftp-server-command=x", "--s3-endpoint=x",
     "--rc", "--rc-addr=x", "--log-file=/x", "--backup-dir=/x", "--cache-dir=/x", "--temp-dir=/x", "--combined=/x",
     "--files-from=/x", "--include-from=/x", "--dump=auth", "--cpuprofile=/x", "--bwlimit=1M", "--transfers=999",
-    "--checkers=9", "--s3-chunk-size=1G", "--exclude=x", "--size-only", "--update", "--ignore-existing",
+    "--checkers=9", "--s3-chunk-size=1G", "--exclude=x", "--exclude=*", "--exclude=*.partial",
+    "--partial-suffix=.partial", "--partial-suffix=", "--timeout=0", "--timeout=5m", "--size-only", "--update", "--ignore-existing",
     "--delete-during", "--inplace", "--no-check-certificate", "--cutoff-mode=hard", "--max-duration=0h",
     "--max-duration=169h", "--max-duration=06h", "--max-duration=6", "--max-duration=6h0m", "--stats=0",
     "--retries=99", "--compare-dest=/other", "--compare-dest=/other/", f"--compare-dest={SRC}", f"--compare-dest={SRC}//",
@@ -135,6 +138,7 @@ def test_every_option_is_there_exactly_once(shape, option):
     ("backup", ["--max-duration=7h"]), ("backup", [f"--compare-dest={SRC}/"]), ("backup", ["--no-update-dir-modtime"]),
     ("backup", ["--retries=1"]), ("backup", ["--low-level-retries=1"]), ("fetch", ["--max-duration=6h"]),
     ("fetch", ["--cutoff-mode=soft"]), ("fetch", ["--local-no-check-updated"]), ("fetch", ["--retries=1"]),
+    ("backup", ["--exclude=*.hb-partial"]), ("fetch", ["--partial-suffix=.hb-partial"]), ("probe", ["--timeout=60s"]),
     ("probe", ["--max-duration=6h"]), ("probe", ["--stats=1s"]), ("probe", ["--low-level-retries=3"]),
 ])
 def test_repeated_options_and_options_of_another_shape_are_refused(shape, extra):

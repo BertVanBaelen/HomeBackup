@@ -41,7 +41,7 @@ from homebackup.restore import Compare, clash, flags, paths, read_fetch, restora
 
 posix = pytest.mark.skipif(os.name == "nt", reason="POSIX file semantics")
 LOG = ["--config={rclone_config}", "--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s",
-       "--low-level-retries=3"]
+       "--timeout=60s", "--low-level-retries=3"]
 PLACE = {"r2": f"{R2['account_id']}.r2.cloudflarestorage.com/my-bucket-1", "box": "u123456.your-storagebox.de/homebackup"}
 
 
@@ -117,7 +117,8 @@ def test_the_argv_of_every_step(s, base, dry):
         undo, staging = (p.as_posix() for p in paths(s, "run1", s.items[i]))
         src, own = source(s, i).resolve().as_posix(), [
             "rsync", "-r", "-t", "-l", "--safe-links", "--modify-window=-1"]
-        fetch = ["rclone", "copy", f"{root}/docs/{i}", staging, *LOG, f"--compare-dest={src}/", "--no-update-dir-modtime"]
+        fetch = ["rclone", "copy", f"{root}/docs/{i}", staging, *LOG, f"--compare-dest={src}/", "--no-update-dir-modtime",
+                 "--exclude=*.hb-partial"]
         want.append(("fetch", [*fetch, "--dry-run"]))
         if not dry:
             want += [("fetch", fetch),
@@ -357,6 +358,14 @@ def test_a_name_that_is_a_file_and_a_folder(tmp_path):
     assert clash([("file", 1), ("folder/x", 1)], dest) is None
     assert clash([("z", 1), ("folder", 1)], dest) == "folder"
     assert clash([("z", 1), ("file/deep/x", 1)], dest) == "file"
+
+
+@posix
+def test_a_link_to_a_folder_is_no_folder_in_the_way_of_a_file(tmp_path):
+    (tmp_path / "folder").mkdir()
+    (tmp_path / "link").symlink_to("folder")
+    assert clash([("link", 1)], tmp_path.as_posix()) is None
+    assert clash([("folder", 1)], tmp_path.as_posix()) == "folder"
 
 
 @posix

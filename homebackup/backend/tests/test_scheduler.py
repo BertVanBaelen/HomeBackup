@@ -6,6 +6,7 @@ import pytest
 from helpers import drain
 from test_cloud_target import R2
 
+from homebackup.entities import entity_ids
 from homebackup.models import Ack, Device, Item, RunDetail, Target, TargetIn
 from homebackup.runner import Conflict
 from homebackup.scheduler import Scheduler
@@ -258,7 +259,7 @@ def test_a_due_cloud_item_is_queued_without_a_connection(sch):
 # --- data leaving: nobody agreed yet -------------------------------------------------------------
 NET = Target(id="tg_net", name="box", kind="share", protocol="smb", host="u123456.your-storagebox.de", share="backup",
              username="u123456", rsync_flags="-rt", min_free_bytes=0)
-PLAIN = "smb://u123456.your-storagebox.de/backup (not encrypted)"
+PLAIN = "not encrypted: smb://u123456.your-storagebox.de/backup"
 
 
 def trigger_of_runs(store, item_id):
@@ -274,7 +275,10 @@ def test_an_unacknowledged_item_waits_and_catches_up_once(sch):
         s.now = at(day, 3, 0, 30)
         asyncio.run(sch.tick())
         assert queued(s) == []
+    next_run = entity_ids("a")[2]
+    assert s.item_views()[0].next_run is None and s.entity_states()[next_run]["state"] == "unknown"
     s.acknowledge("a", "/media", PLAIN)
+    assert s.item_views()[0].next_run and s.entity_states()[next_run]["state"] != "unknown"
     asyncio.run(sch.tick())
     asyncio.run(sch.tick())
     assert queued(s) == [("a", "scheduled")]

@@ -15,7 +15,7 @@ from homebackup.models import Ack, Item, Target
 
 NOW = datetime(2026, 12, 26, 12, tzinfo=ZoneInfo("Europe/Brussels"))
 BOX_HOST = "u123456.your-storagebox.de"
-PLAIN = f"smb://{BOX_HOST}/backup (not encrypted)"
+PLAIN = f"not encrypted: smb://{BOX_HOST}/backup"
 
 
 def share(host: str = BOX_HOST, **fields) -> Target:
@@ -95,7 +95,7 @@ def test_warnings_for_an_internet_target(t, source, state, warnings):
                                            ("sealed", True), ("vers=3.0", True)])
 def test_only_seal_encrypts_smb(options, plain):
     t = share(mount_options=options)
-    assert leaving.where(t) == f"smb://{BOX_HOST}/backup" + (" (not encrypted)" if plain else "")
+    assert leaving.where(t) == ("not encrypted: " if plain else "") + f"smb://{BOX_HOST}/backup"
     assert (leaving.look(item(t, "/media"), t).state == "needed") is plain
 
 
@@ -142,6 +142,14 @@ def test_a_yes_covers_the_same_place_encrypted_and_never_unencrypted():
         assert leaving.look(agreed.model_copy(update=change), now).state == "needed"
 
 
+@pytest.mark.parametrize("name", ["backup (not encrypted)", "not encrypted: backup"])
+def test_a_share_named_like_the_marker_gives_no_yes_for_the_unencrypted_one(name):
+    sealed = share(share=name, mount_options="seal")
+    agreed = consented(item(sealed), sealed)
+    assert leaving.look(agreed, sealed).state == "acknowledged"
+    assert leaving.look(agreed, share()).state == "needed"
+
+
 # --- saving and acknowledging ---------------------------------------------------------------------
 BODY = {"name": "ha", "source": "/homeassistant", "target_id": "tg_net", "target_path": "ha", "schedule": "0 3 * * *"}
 FORGED = {"target_id": "tg_net", "source": "/homeassistant", "where": PLAIN, "at": "2026-01-01T00:00:00Z"}
@@ -184,7 +192,7 @@ def test_acknowledging_what_is_no_longer_there_is_refused(client, store):
     add_net(store)
     made = client.post("/api/v1/items", json=BODY).json()
     url = f"/api/v1/items/{made['id']}/acknowledge"
-    lan = {"source": "/homeassistant", "where": "smb://nas.local/backup (not encrypted)"}
+    lan = {"source": "/homeassistant", "where": "not encrypted: smb://nas.local/backup"}
     for path, body in ((url, {"source": "/media", "where": PLAIN}),
                        (url, {"source": "/homeassistant", "where": "smb://other/backup"}),
                        ("/api/v1/items/it5/acknowledge", lan)):  # its data stays at home: nothing to agree to

@@ -324,6 +324,31 @@ def test_cancel_during_an_upload(store, remote):
     assert tree(source).items() <= tree(there).items()
 
 
+def test_a_killed_upload_leaves_nothing_that_a_restore_would_bring_back(store, remote, monkeypatch):
+    if remote.target.provider == "cloudflare" or not shutil.which("rsync"):
+        pytest.skip("S3 shows no unfinished file; the restore needs rsync")
+    monkeypatch.setattr(restore, "_measure", lambda path: (1, 10**15))
+    it, source, there = add(store, remote)
+    write(source / "mine.partial", "mine")
+    assert run(store, it).status == "success"
+    write(source / "sub" / "big", os.urandom(3_000_000))
+    store.exec.extra = ["--bwlimit=500k"]
+    store.exec.meanwhile = lambda: store.runner.cancel(store.runner.current.id)
+
+    async def go():
+        store.runner._task = asyncio.create_task(store.runner.execute(it.id, "manual"))
+        return await asyncio.wait_for(store.runner._task, 30)
+
+    assert asyncio.run(go()).message.code == "cancelled"
+    (left,) = there.glob("sub/*")
+    assert left.name.endswith(".hb-partial") and left.stat().st_size < 3_000_000
+    store.exec.extra = []
+    shutil.rmtree(source)
+    dry, r = bring_back(store, remote)
+    assert row(dry) == row(r) == ("success", None, 1, 0), log(store, r)
+    assert tree(source) == {"mine.partial": b"mine"}
+
+
 # --- Test target ------------------------------------------------------------------------------
 def check(store, remote, password: str | None = None, **fields) -> TargetTest:
     """Test target as the UI asks for it: with the saved secret, unless one is typed."""
@@ -517,20 +542,67 @@ def test_restore_a_folder_that_became_a_link_after_the_dry_run(store, remote, ba
 
 
 @needs_rsync
-@pytest.mark.parametrize("folder", [False, True])
-def test_restore_where_a_file_is_now_a_folder_or_the_other_way_round(store, remote, backed, folder):
-    """rclone cannot compare the two, and stops: refused, and nothing is touched."""
+def test_restore_a_file_where_a_relative_link_to_a_folder_is_now(store, remote, backed):
     _, source, _ = backed
+    (source / "a.txt").unlink()
+    (source / "a.txt").symlink_to("sub/deep")  # not as long as the file: over S3 rclone would then read it, and refuse
+    dry, r = bring_back(store, remote)
+    assert row(dry) == row(r) == ("success", None, 0, 1), log(store, r)
+    assert tree(source) == FILES and not (source / "a.txt").is_symlink()
+    assert os.readlink(Path(r.undo) / "it_real" / "a.txt") == "sub/deep"
+
+
+def swap_file_and_folder(source: Path, folder: bool):
     if folder:
         (source / "a.txt").unlink()
         write(source / "a.txt" / "mine", "mine")
     else:
         shutil.rmtree(source / "sub")
         (source / "sub").write_text("a file")
-    before = tree(source)
-    dry, r = bring_back(store, remote)
-    assert row(dry)[:2] == ("failure", "restore_file_and_folder") and r is None and tree(source) == before
-    assert dry.restore[0].message.params == {"path": "a.txt" if folder else "sub"}
+
+
+@needs_rsync
+@pytest.mark.parametrize("folder", [False, True])
+@pytest.mark.parametrize("when", ["before", "between"])
+def test_restore_where_a_file_is_now_a_folder_or_the_other_way_round(store, remote, backed, folder, when):
+    """rclone cannot compare the two, and a dry run of the fetch stops at it. The restore starts with one too, so it also
+    refuses what changed after the user's dry run, and nothing is touched."""
+    _, source, _ = backed
+    swap = lambda: swap_file_and_folder(source, folder)
+    if when == "before":
+        swap()
+    dry, r = bring_back(store, remote, between=swap if when == "between" else None)
+    last = dry if when == "before" else r
+    assert row(last)[:2] == ("failure", "restore_file_and_folder") and (r is None) == (when == "before")
+    assert last.restore[0].message.params == {"path": "a.txt" if folder else "sub"}
+    now = tree(source)
+    if folder:
+        assert now == {**{n: c for n, c in FILES.items() if n != "a.txt"}, "a.txt/mine": b"mine"}
+    else:
+        assert now == {**{n: c for n, c in FILES.items() if not n.startswith("sub/")}, "sub": b"a file"}
+
+
+@needs_rsync
+@pytest.mark.parametrize("folder", [False, True])
+def test_restore_where_a_file_becomes_a_folder_or_the_other_way_round_right_before_the_fetch(store, remote, backed, folder):
+    """The fetch itself does not refuse it: rclone's second attempt finds the files in staging and exits 0. The copy then
+    keeps what is there now: a file goes to the undo folder, a folder stays where it is and the item is a Warning."""
+    _, source, _ = backed
+    real = store.exec
+
+    async def late(argv, *args, **kw):
+        if argv[:2] == ["rclone", "copy"] and "--dry-run" not in argv:
+            swap_file_and_folder(source, folder)
+        return await real(argv, *args, **kw)
+
+    store.exec = late
+    _, r = bring_back(store, remote)
+    assert any("Attempt 2/3 succeeded" in m for _, m in log(store, r)), log(store, r)
+    if folder:
+        assert row(r)[:2] == ("warning", "rsync_partial") and undone(r) == {}
+        assert tree(source) == {**{n: c for n, c in FILES.items() if n != "a.txt"}, "a.txt/mine": b"mine"}
+    else:
+        assert row(r) == ("success", None, 2, 1) and undone(r) == {"sub": b"a file"} and tree(source) == FILES
 
 
 @needs_rsync

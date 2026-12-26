@@ -220,10 +220,12 @@ RCLONE_REMOTE = "hb"  # the one section of the generated config
 RCLONE_CONFIG = "--config={rclone_config}"  # the runner fills in the path (cloud.with_config)
 RCLONE_PROBE_FILE = ".homebackup-probe"
 RCLONE_COPY = {RCLONE_CONFIG, "--use-json-log", "--stats=1s", "--stats-log-level=NOTICE", "--contimeout=10s",
-               "--low-level-retries=3"}
-RCLONE_BACKUP = RCLONE_COPY | {"--local-no-check-updated", "--cutoff-mode=soft"}  # and one RCLONE_BUDGET
+               "--timeout=60s", "--low-level-retries=3"}
+# a name of our own for an upload that is not finished: a user's own `x.partial` is an ordinary file
+RCLONE_PARTIAL, RCLONE_NO_PARTIALS = "--partial-suffix=.hb-partial", "--exclude=*.hb-partial"
+RCLONE_BACKUP = RCLONE_COPY | {"--local-no-check-updated", "--cutoff-mode=soft", RCLONE_PARTIAL}  # and one RCLONE_BUDGET
 RCLONE_BUDGET = re.compile(r"--max-duration=([1-9][0-9]?|1[0-5][0-9]|16[0-8])h")  # 1 to 168 hours
-RCLONE_FETCH = RCLONE_COPY | {"--no-update-dir-modtime"}  # and --compare-dest=<source>/
+RCLONE_FETCH = RCLONE_COPY | {"--no-update-dir-modtime", RCLONE_NO_PARTIALS}  # and --compare-dest=<source>/
 RCLONE_PROBE = {RCLONE_CONFIG, "--use-json-log", "--contimeout=10s", "--retries=1", "--low-level-retries=1"}
 RCLONE_OPTIONS = RCLONE_BACKUP | RCLONE_FETCH | RCLONE_PROBE | {"--dry-run"}
 

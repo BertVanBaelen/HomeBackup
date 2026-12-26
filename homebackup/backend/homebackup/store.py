@@ -287,7 +287,9 @@ class Store:
         return out
 
     def _next_run(self, item: Item) -> datetime | None:
-        return self._next_runs(item.schedule, 1)[0] if item.enabled and croniter.is_valid(item.schedule) else None
+        if not item.enabled or not croniter.is_valid(item.schedule) or self.held(item):
+            return None
+        return self._next_runs(item.schedule, 1)[0]
 
     def _next_runs(self, cron: str, n: int) -> list[datetime]:
         it = croniter(cron, self.clock().astimezone(ZoneInfo(self.tz)))

@@ -294,7 +294,8 @@ def clash(objects: list[tuple[str, int]], dest: str) -> str | None:
     names = [_local_name(name) for name, _ in objects]
     parts = [name.split("/") for name in names]
     folders = dict.fromkeys("/".join(p[:n]) for p in parts for n in range(1, len(p)))
-    return (next((name for name in names if name in folders or os.path.isdir(f"{dest}/{name}")), None)
+    return (next((name for name in names if name in folders  # a link is replaced like a file: rclone does not see through it
+                  or (os.path.isdir(f"{dest}/{name}") and not os.path.islink(f"{dest}/{name}"))), None)
             or next((f for f in folders if os.path.exists(f"{dest}/{f}") and not os.path.isdir(f"{dest}/{f}")), None))
 
 

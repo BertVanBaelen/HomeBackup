@@ -133,7 +133,7 @@ def test_history_database_is_stamped_and_keeps_older_runs(tmp_path):
 
 # --- items older than the data-leaving warnings --------------------------------------------------
 BOX_HOST = "u123456.your-storagebox.de"
-PLAIN = f"smb://{BOX_HOST}/backup"  # sealed below, so not marked "(not encrypted)"
+PLAIN = f"smb://{BOX_HOST}/backup"  # sealed below, so not marked "not encrypted: "
 
 
 def internet_nas(tmp_path: Path, version: int | None) -> bytes:

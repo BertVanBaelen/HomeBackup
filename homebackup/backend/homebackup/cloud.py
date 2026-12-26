@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 from .models import Item, Message, Target
-from .policy import RCLONE_CONFIG, RCLONE_REMOTE, TEXT
+from .policy import RCLONE_CONFIG, RCLONE_NO_PARTIALS, RCLONE_PARTIAL, RCLONE_REMOTE, TEXT
 from .system import Exec, _create_exclusive, rclone_line
 
 SFTP_PORT = 23
@@ -40,7 +40,7 @@ ERRORS = [(re.compile(pattern), code) for pattern, code in (  # the first one th
 )]
 # rclone's lines about a file it could not copy or a folder it could not read
 FAILED = re.compile(r": (Failed to copy|partial file rename failed|corrupted on transfer|failed to open directory .*"
-                    r"|error reading (source|destination) (root )?directory): ")
+                    r"|failed to get info about directory entry .*|error reading (source|destination) (root )?directory): ")
 CUT_OFF = re.compile("context deadline exceeded|max transfer duration reached")  # ... because the time budget ended
 
 
@@ -157,21 +157,24 @@ def budget(t: Target) -> int:
 
 
 def _copy(source: str, dest: str, *options: str, dry_run: bool) -> list[str]:
-    # --contimeout and --low-level-retries: a provider that swallows packets must not hold the queue for very long
+    # a provider that swallows packets (--contimeout, --low-level-retries) or says nothing (--timeout, 5 minutes by
+    # default and for every request again) must not hold the queue for very long
     return ["rclone", "copy", source, dest, RCLONE_CONFIG, "--use-json-log", "--stats=1s", "--stats-log-level=NOTICE",
-            "--contimeout=10s", "--low-level-retries=3", *options, *(["--dry-run"] if dry_run else [])]
+            "--contimeout=10s", "--timeout=60s", "--low-level-retries=3", *options, *(["--dry-run"] if dry_run else [])]
 
 
 def copy_argv(t: Target, item: Item, dry_run: bool) -> list[str]:
     """The backup: new and changed files, nothing is deleted. A file that changes meanwhile does not fail the run."""
     return _copy(posixpath.normpath(item.source), remote_path(t, prefix(item)), "--local-no-check-updated",
-                 f"--max-duration={budget(t)}h", "--cutoff-mode=soft", dry_run=dry_run)
+                 RCLONE_PARTIAL, f"--max-duration={budget(t)}h", "--cutoff-mode=soft", dry_run=dry_run)
 
 
 def fetch_argv(remote: str, staging: str, source: str, dry_run: bool) -> list[str]:
     """The first half of a restore: what differs from `source` (the real, resolved folder) goes to `staging`.
-    The slash after it keeps a folder name that ends in a blank whole: rclone strips blanks from the end of the value."""
-    return _copy(remote, staging, f"--compare-dest={source}/", "--no-update-dir-modtime", dry_run=dry_run)
+    The slash after it keeps a folder name that ends in a blank whole: rclone strips blanks from the end of the value.
+    What an interrupted upload left on a storage box is not a file of the user, and stays there."""
+    return _copy(remote, staging, f"--compare-dest={source}/", "--no-update-dir-modtime", RCLONE_NO_PARTIALS,
+                 dry_run=dry_run)
 
 
 def probe_argv(command: str, remote: str) -> list[str]:

@@ -331,7 +331,7 @@ def create_app(static_dir: Path | None = None, store: Store | None = None,
         if sched:
             sched.cancel()
 
-    # No /docs: Swagger UI loads from a CDN and the add-on makes no outside requests.
+    # No /docs: Swagger UI loads from a CDN, and the UI loads nothing from outside.
     # the add-on version comes from the image build (Dockerfile ARG BUILD_VERSION); outside the image it is unknown
     app = FastAPI(title="HomeBackup", version=os.environ.get("BUILD_VERSION") or "0.0.0-dev", openapi_url="/api/v1/openapi.json",
                   docs_url=None, redoc_url=None, lifespan=lifespan)
