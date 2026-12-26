@@ -15,7 +15,7 @@ from test_cloud_target import BOX, R2, target
 from test_cloud_target import item as new_item
 
 from homebackup import cloud, policy
-from homebackup.models import Item, Target
+from homebackup.models import Item, Message, Target, TargetIn, TargetTest
 from homebackup.system import real_exec
 
 pytestmark = pytest.mark.skipif(os.name == "nt" or shutil.which("rclone") is None, reason="needs POSIX and rclone")
@@ -103,6 +103,9 @@ def remote(request, tmp_path, monkeypatch, store, host_keys):
         t = target(BOX, id="tg_real", host="127.0.0.1", username="u1")
         c = Cloud(t, served / t.folder, [*serve, "--user=u1", f"--pass={SECRET}", f"--cache-dir={host_keys}"], port)
         monkeypatch.setattr(cloud, "SFTP_PORT", port)
+        # Test target validates what it is given, and a storage box host is never an address
+        monkeypatch.setitem(cloud.FIELDS, t.provider,
+                            (("host", r"127\.0\.0\.1", "cloud_host"), *cloud.FIELDS[t.provider][1:]))
     c.folder.mkdir(parents=True)
     c.start()
     if request.param == "sftp":
@@ -313,3 +316,62 @@ def test_cancel_during_an_upload(store, remote):
     store.exec.extra = []
     assert run(store, it).status == "success"
     assert tree(source).items() <= tree(there).items()
+
+
+# --- Test target ------------------------------------------------------------------------------
+def check(store, remote, password: str | None = None, **fields) -> TargetTest:
+    """Test target as the UI asks for it: with the saved secret, unless one is typed."""
+    t = TargetIn(**{**remote.target.model_dump(), **fields}, password=password)
+    result = asyncio.run(asyncio.wait_for(store.test_target(t), 100))
+    assert not list((store.data_dir / "tmp").glob("test-*"))
+    return result
+
+
+def test_test_target_succeeds_and_leaves_nothing_behind(store, remote):
+    write(remote.folder / "kept", "x")
+    assert check(store, remote) == TargetTest(ok=True)
+    assert check(store, remote, password=SECRET) == TargetTest(ok=True)
+    assert tree(remote.folder) == {"kept": b"x"}
+
+
+def test_test_target_names_what_is_wrong(store, remote, tmp_path):
+    t = remote.target
+    assert check(store, remote, password=WRONG) == TargetTest(ok=False, problem=Message(code="cloud_credentials"))
+    if t.provider == "hetzner_storagebox":
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / "other")], check=True)
+        other = " ".join((tmp_path / "other.pub").read_text().split()[:2])
+        assert check(store, remote, host_key=other).problem == Message(code="cloud_host_key_refused")
+    shutil.rmtree(remote.folder)  # the bucket, or the base folder
+    missing = Message(code="cloud_place_missing", params={"place": "/".join(cloud.place(t))})
+    assert check(store, remote).problem == missing
+    remote.stop()
+    assert check(store, remote).problem == Message(code="host_unreachable", params={"host": cloud.address(t)})
+
+
+def test_test_target_fails_where_it_cannot_write(store, remote):
+    remote.stop()
+    remote.argv.append("--read-only")
+    remote.start()
+    result = check(store, remote)
+    assert not result.ok and result.problem.code == "rclone_failed"
+    assert [a[1] for a in store.exec.calls] == ["lsf", "touch"]
+
+
+@pytest.mark.parametrize("accepts", [False, True], ids=["swallows", "silent"])
+def test_test_target_answers_when_the_provider_does_not(store, remote, monkeypatch, accepts):
+    """swallows: the queue of the listening socket is full, so a connect gets no answer at all. silent: it connects and
+    then nothing comes, which rclone alone would wait minutes for (the deadline is shortened here)."""
+    remote.stop()
+    if accepts:
+        monkeypatch.setattr("homebackup.store.PROBE_SECONDS", 3)
+    with socket.socket() as server, socket.socket() as filler:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", remote.port))
+        server.listen(50 if accepts else 0)
+        if not accepts:
+            filler.connect(("127.0.0.1", remote.port))  # the one connection that queue holds
+        began = time.monotonic()
+        result = check(store, remote)
+        took = time.monotonic() - began
+    problem = Message(code="host_unreachable", params={"host": cloud.address(remote.target)})
+    assert result == TargetTest(ok=False, problem=problem) and took < 60, took

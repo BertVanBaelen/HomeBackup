@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from homebackup.models import Device, Item, RunDetail
+from homebackup.models import Device, Item, RunDetail, Target
 from homebackup.runner import Conflict
 from homebackup.scheduler import Scheduler
 
@@ -236,3 +236,18 @@ def test_many_dry_runs_never_hide_the_last_real_run(sch):
     status = s.status()  # no error, and the item is overdue with its last real run as "last_run"
     assert [a.item_id for a in status.attention] == ["a"] and status.attention[0].last_run.status == "failure"
     assert sch.due_slot(s.items["a"], at(5, 3, 0, 30)) == at(5, 3)  # the failed run on 21 Nov is the last real one
+
+
+# --- cloud targets -------------------------------------------------------------------------------
+def test_a_due_cloud_item_is_queued_without_a_connection(sch):
+    s = sch.s
+
+    async def connect(host, port):
+        raise AssertionError(f"a connection to {host}:{port}")
+
+    s.port_check = connect
+    s.cfg.config.targets.append(Target(name="r2", id="tg_r2", kind="cloud", provider="cloudflare"))
+    s.cfg.config.items = [item(target="tg_r2")]
+    add_run(s, "a", at(2, 3, 0, 5))
+    asyncio.run(sch.tick())
+    assert queued(s) == [("a", "scheduled")]
