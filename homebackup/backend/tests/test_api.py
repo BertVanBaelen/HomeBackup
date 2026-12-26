@@ -77,7 +77,7 @@ def test_item_crud_and_check(client):
 def test_plan_for_saved_and_unsaved(client):
     plan = client.get("/api/v1/items/it5/plan").json()
     assert [s["origin"] for s in plan["steps"]] == ["core", "core", "rsync", "core"]
-    assert plan["programs"] == ["mount", "umount", "blkid", "df", "rsync", "find", "tar"]
+    assert plan["programs"] == ["mount", "umount", "blkid", "df", "rsync", "find", "tar", "rclone"]
     immich = client.get("/api/v1/items/it4/plan").json()
     assert immich["error"] is None and [s["origin"] for s in immich["steps"]].count("immich") == 4
     unsaved = client.post("/api/v1/plans", params={"dry_run": True}, json={

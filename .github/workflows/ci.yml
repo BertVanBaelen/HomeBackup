@@ -118,3 +118,8 @@ jobs:
           echo "$out"
           echo "$out" | head -n 1 | grep -F 'GNU tar' || { echo "tar in the image is not GNU tar"; exit 1; }
           docker run --rm --entrypoint zstd homebackup-ci --version
+      # Cloud targets: without the certificates every TLS connection to a provider fails.
+      - name: rclone and the CA certificates are in the image
+        run: |
+          docker run --rm --entrypoint rclone homebackup-ci version
+          docker run --rm --entrypoint sh homebackup-ci -c 'test -s /etc/ssl/certs/ca-certificates.crt'
