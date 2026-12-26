@@ -17,6 +17,7 @@ from croniter import croniter
 
 from . import fixtures as fx
 from . import ha
+from .cloud import target_error
 from .config import ConfigFile, new_id
 from .entities import Publisher, item_states
 from .history import History
@@ -47,7 +48,7 @@ from .models import (
     TargetView,
 )
 from .overlap import overlaps, related
-from .plans import BUILTIN_TYPES, PlanError, build_plan, compress_error, load_types, mountpoint, type_ctx
+from .plans import BUILTIN_TYPES, PlanError, build_plan, item_error, load_types, mountpoint, type_ctx
 from .policy import SOURCE_ROOTS, under
 from .restore import restorable, space_error
 from .runner import Conflict, Runner
@@ -204,7 +205,7 @@ class Store:
         if item.target_id not in self.targets:
             raise KeyError(item.target_id)
         item = item.model_copy(update={"id": item_id or new_id("it")})  # the server owns the id, whatever the body says
-        if e := compress_error(item, self.targets[item.target_id]):
+        if e := item_error(item, self.targets[item.target_id]):
             raise Refused(e)
         self.cfg.check_writable()
         items = self.cfg.config.items
@@ -264,7 +265,7 @@ class Store:
         if target is None:
             checks.append(Check(level="error", message=Message(code="target_unknown")))
         else:
-            if e := compress_error(item, target):
+            if e := item_error(item, target):
                 checks.append(Check(level="error", message=e))
             if item.compress and any(under(item.source, r) for r in ("/media", "/backup")):  # barely compressible
                 checks.append(Check(level="warning", message=Message(code="compress_media")))
@@ -285,7 +286,7 @@ class Store:
             checks += overlaps(self, item)
             if loaded is not None and loaded.steps is not None:
                 plan = self.plan_for(item)
-                if plan.error and (err := Check(level="error", message=plan.error)) not in checks:  # compress_error
+                if plan.error and (err := Check(level="error", message=plan.error)) not in checks:  # item_error
                     checks.append(err)
                 try:
                     if pre := self.preflight(item):
@@ -358,6 +359,8 @@ class Store:
     # --- targets -------------------------------------------------------------------------------
     def save_target(self, t: TargetIn, target_id: str | None = None) -> Target:
         self.cfg.check_writable()
+        if e := target_error(t):
+            raise Refused(e)
         data = t.model_dump(exclude={"password", "id"})
         targets = self.cfg.config.targets
         if target_id is None:

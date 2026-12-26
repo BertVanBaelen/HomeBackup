@@ -7,9 +7,10 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
+from .cloud import target_error
 from .models import Item, Message, Settings, Target
 
-SCHEMA_VERSION = 2  # bump on every schema change (test_upgrade checks it against a snapshot)
+SCHEMA_VERSION = 3  # bump on every schema change (test_upgrade checks it against a snapshot)
 
 
 class ConfigInvalid(Exception):
@@ -46,6 +47,10 @@ class ConfigFile:
                                  f"this version reads up to {SCHEMA_VERSION})")
             cfg = Config.model_validate(data)
             _check_refs(cfg)
+            for t in cfg.targets:
+                if problem := target_error(t):
+                    self.message = problem
+                    raise ValueError(f"target {t.name}: {problem.code}")
         except (yaml.YAMLError, ValidationError, ValueError) as e:
             self.error = str(e).splitlines()[0] if isinstance(e, ValidationError) else str(e)
             if isinstance(e, ValidationError):

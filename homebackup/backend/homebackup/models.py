@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from . import ha
 
@@ -218,17 +218,33 @@ class TargetStatus(BaseModel):
 class Target(BaseModel):
     id: str = ""  # assigned by the server on create
     name: str = Field(min_length=1, max_length=64)
-    kind: Literal["drive", "share"]
+    kind: Literal["drive", "share", "cloud"]
     filesystem: str | None = None  # drive: exfat|ext4|ntfs|vfat|auto
     find_by: Literal["uuid", "label"] | None = None
     ident: str | None = None
     protocol: Literal["smb", "nfs"] | None = None
     host: str | None = None
     share: str | None = None
-    username: str | None = None
+    username: str | None = None  # cloudflare: the access key id
     mount_options: str = ""
-    rsync_flags: str
-    min_free_bytes: int = Field(ge=0)
+    rsync_flags: str = ""
+    min_free_bytes: int = Field(0, ge=0)
+    # cloud only; a storage box also uses host and username
+    provider: Literal["cloudflare", "hetzner_storagebox"] | None = None
+    account_id: str | None = None
+    jurisdiction: Literal["default", "eu", "fedramp"] | None = None  # None = default
+    bucket: str | None = None
+    host_key: str | None = None
+    folder: str | None = None
+    budget_hours: int | None = Field(None, ge=1, le=168)  # None = 6
+
+    @model_validator(mode="after")
+    def mounted_targets_need_their_mount_fields(self):
+        if self.kind != "cloud":
+            for name in ("rsync_flags", "min_free_bytes"):
+                if name not in self.model_fields_set:
+                    raise ValueError(f"{name} is required")
+        return self
 
 
 class TargetIn(Target):

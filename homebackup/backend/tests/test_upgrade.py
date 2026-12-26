@@ -86,8 +86,8 @@ def test_config_schema_matches_the_snapshot():
 
 
 def test_files_written_by_released_versions_load_and_are_not_rewritten(tmp_path):
-    """Fixtures saved by the code of 0.3.0 (d986f9e), v0.3.3 and 0.5.0 (77157d1), not written by hand."""
-    for version in ("0.3.0", "0.3.3", "0.5.0"):
+    """Fixtures saved by the code of 0.3.0 (d986f9e), v0.3.3, 0.5.0 (77157d1) and 0.8.0, not written by hand."""
+    for version in ("0.3.0", "0.3.3", "0.5.0", "0.8.0"):
         folder = tmp_path / version
         folder.mkdir()
         shutil.copyfile(FIXTURES / f"homebackup-{version}.yaml", folder / "homebackup.yaml")

@@ -6,13 +6,14 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
+from .cloud import prefix
 from .models import Capture, Item, Message, Plan, Step, Target
 from .policy import TYPE_PROGRAMS, find_error, rsync_error, source_ok, tar_error, under
 from .system import ALLOWED
 from .typeload import LoadedType, PlanError, load_types
 
 __all__ = ["BUILTIN_TYPES", "FILE_PLACEHOLDER", "LoadedType", "PlanError", "build_plan", "compress_error",
-           "load_types", "mountpoint", "type_ctx"]
+           "item_error", "load_types", "mountpoint", "type_ctx"]
 
 BUILTIN_TYPES = Path(__file__).parent / "types"
 FILE_PLACEHOLDER = re.compile(r"^\{file:(\w+)\}$")
@@ -31,6 +32,21 @@ def compress_error(item: Item, target: Target) -> Message | None:
         return Message(code="compress_item_id", params={"id": item.id})
     if target.kind == "drive" and target.filesystem == "vfat":  # no file over 4 GiB
         return Message(code="compress_vfat", params={"filesystem": "vfat", "target": target.name})
+    return None
+
+
+def item_error(item: Item, target: Target) -> Message | None:
+    """Why this item cannot go to this target, or None."""
+    if target.kind != "cloud":
+        return compress_error(item, target)
+    if item.type != "rsync":
+        return Message(code="cloud_type", params={"type": item.type})
+    if item.delete:
+        return Message(code="cloud_delete")
+    if item.compress:
+        return Message(code="cloud_compress")
+    if not prefix(item):  # never the whole bucket or base folder
+        return Message(code="cloud_path")
     return None
 
 
@@ -101,7 +117,7 @@ def build_plan(item: Item, target: Target, types: dict[str, LoadedType], mount_r
             return refuse(Message(code="type_not_approved", params={"type": item.type}))
         reason = {"reason": m.error.code, **m.error.params} if m.error else {}
         return refuse(Message(code="type_broken", params={"type": item.type, **reason}))
-    if e := compress_error(item, target):
+    if e := item_error(item, target):
         return refuse(e)
     raw = _core_before(target, mp, cred)
     if item.compress and target.kind == "drive" and target.filesystem in ("auto", "", None):

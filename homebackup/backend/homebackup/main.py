@@ -171,13 +171,19 @@ def build_api(store: Store) -> APIRouter:
 
     @api.post("/targets", status_code=201)
     def create_target(t: TargetIn) -> Target:
-        return store.save_target(t)
+        try:
+            return store.save_target(t)
+        except Refused as e:
+            raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.put("/targets/{target_id}")
     def update_target(target_id: str, t: TargetIn) -> Target:
         if target_id not in store.targets:
             raise HTTPException(404, "Target not found")
-        return store.save_target(t, target_id)
+        try:
+            return store.save_target(t, target_id)
+        except Refused as e:
+            raise HTTPException(422, {"code": e.message.code, "params": e.message.params}) from None
 
     @api.delete("/targets/{target_id}", status_code=204)
     def delete_target(target_id: str):

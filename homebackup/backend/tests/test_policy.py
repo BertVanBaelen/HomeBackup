@@ -51,7 +51,7 @@ def test_refused_rsync_arguments(tmp_path, argv):
     assert p.error is not None and p.steps == []
 
 
-@pytest.mark.parametrize("prog", ["mount", "umount", "blkid", "df"])
+@pytest.mark.parametrize("prog", ["mount", "umount", "blkid", "df", "rclone"])
 def test_types_may_only_use_rsync_and_find(tmp_path, prog):
     assert plan_with(tmp_path, [prog, "/x"]).error.code == "program_not_allowed_for_type"
 
